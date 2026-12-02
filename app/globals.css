@@ -1,13 +1,45 @@
-:root {
-  --background: #ffffff;
-  --foreground: #171717;
+@font-face {
+  font-family: "DungGeunMo";
+  src: url("https://cdn.jsdelivr.net/gh/projectnoonnu/noonfonts_six@1.0/DungGeunMo.woff")
+    format("woff");
+  font-weight: normal;
+  font-style: normal;
+  font-display: swap;
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
+:root {
+  --font-dunggeunmo: "DungGeunMo", "Courier New", monospace;
+  --font-mono: "Courier New", Consolas, monospace;
+
+  --bg-deep: #000080;
+  --panel-bg: #0a1850;
+  --frame-border: #5a7aff;
+  --title-start: #0000aa;
+  --title-end: #000060;
+  --title-fg: #ffff55;
+  --text-main: #e0e0e0;
+  --text-dim: #9ab0d0;
+  --accent-cyan: #00ffff;
+  --accent-yellow: #ffff55;
+  --input-bg: #050d2e;
+  --btn-bg: #0d2168;
+  --btn-hover: #1a3a9e;
+}
+
+html[data-theme="terminal"] {
+  --bg-deep: #0a192f;
+  --panel-bg: #0d1f12;
+  --frame-border: #3d7a4a;
+  --title-start: #1a3d24;
+  --title-end: #0a1a10;
+  --title-fg: #a8ffb0;
+  --text-main: #c8f0c8;
+  --text-dim: #7aaa7a;
+  --accent-cyan: #7dff9a;
+  --accent-yellow: #d4ff6a;
+  --input-bg: #081408;
+  --btn-bg: #142818;
+  --btn-hover: #245a30;
 }
 
 html {
@@ -22,28 +54,29 @@ body {
 
 body {
   min-height: 100%;
-  display: flex;
-  flex-direction: column;
-  color: var(--foreground);
-  background: var(--background);
-  font-family: Arial, Helvetica, sans-serif;
-  -webkit-font-smoothing: antialiased;
-  -moz-osx-font-smoothing: grayscale;
+  margin: 0;
+  color: var(--text-main);
+  background: var(--bg-deep);
+  background-image: radial-gradient(
+    ellipse at top,
+    rgba(0, 255, 255, 0.06),
+    transparent 55%
+  );
+  font-family: var(--font-dunggeunmo);
+  -webkit-font-smoothing: none;
+  -moz-osx-font-smoothing: auto;
 }
 
 * {
   box-sizing: border-box;
-  padding: 0;
-  margin: 0;
+}
+
+button,
+select,
+textarea {
+  font: inherit;
 }
 
 a {
-  color: inherit;
-  text-decoration: none;
-}
-
-@media (prefers-color-scheme: dark) {
-  html {
-    color-scheme: dark;
-  }
+  color: var(--accent-cyan);
 }

@@ -1,0 +1,195 @@
+import { hashSessionToken } from "./hash";
+import {
+  mockCleanupExpired,
+  mockCreatePost,
+  mockListPosts,
+  mockReportPost,
+} from "./mock-db";
+import { getSupabaseServer, isSupabaseConfigured } from "./supabase-server";
+import type { Post, PostListResponse } from "./types";
+
+const PAGE_SIZE = 25;
+const COOLDOWN_MS = 5_000;
+const REPORT_HIDE_THRESHOLD = 5;
+
+export function useMockDb(): boolean {
+  return !isSupabaseConfigured();
+}
+
+export async function listPosts(
+  regionCode: string,
+  cursor?: string | null
+): Promise<PostListResponse> {
+  if (useMockDb()) {
+    return mockListPosts(regionCode, cursor);
+  }
+
+  const supabase = getSupabaseServer();
+  if (!supabase) return mockListPosts(regionCode, cursor);
+
+  let query = supabase
+    .from("posts")
+    .select(
+      "id, region_code, author_nickname, body, expires_at, report_count, is_hidden, created_at"
+    )
+    .eq("region_code", regionCode)
+    .eq("is_hidden", false)
+    .gt("expires_at", new Date().toISOString())
+    .order("created_at", { ascending: false })
+    .limit(PAGE_SIZE);
+
+  if (cursor) {
+    query = query.lt("created_at", cursor);
+  }
+
+  const { data, error } = await query;
+  if (error) throw new Error(error.message);
+
+  const posts = (data ?? []) as Post[];
+  const nextCursor =
+    posts.length === PAGE_SIZE
+      ? posts[posts.length - 1]?.created_at ?? null
+      : null;
+
+  return { posts, nextCursor };
+}
+
+export async function createPost(input: {
+  region_code: string;
+  author_nickname: string;
+  session_token: string;
+  body: string;
+  ttlHours: number;
+}): Promise<{ post?: Post; error?: string; status: number }> {
+  if (useMockDb()) {
+    return mockCreatePost(input);
+  }
+
+  const supabase = getSupabaseServer();
+  if (!supabase) return mockCreatePost(input);
+
+  const sessionHash = hashSessionToken(input.session_token);
+  const now = Date.now();
+
+  const { data: recent } = await supabase
+    .from("posts")
+    .select("created_at")
+    .eq("session_hash", sessionHash)
+    .order("created_at", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+
+  if (
+    recent?.created_at &&
+    now - new Date(recent.created_at).getTime() < COOLDOWN_MS
+  ) {
+    return {
+      status: 429,
+      error: "도배 방지: 5초 후에 다시 전송해 주세요.",
+    };
+  }
+
+  const expiresAt = new Date(
+    now + input.ttlHours * 60 * 60 * 1000
+  ).toISOString();
+
+  const { data, error } = await supabase
+    .from("posts")
+    .insert({
+      region_code: input.region_code,
+      author_nickname: input.author_nickname,
+      session_hash: sessionHash,
+      body: input.body.trim(),
+      expires_at: expiresAt,
+    })
+    .select(
+      "id, region_code, author_nickname, body, expires_at, report_count, is_hidden, created_at"
+    )
+    .single();
+
+  if (error) {
+    return { status: 500, error: error.message };
+  }
+
+  return { status: 201, post: data as Post };
+}
+
+export async function reportPost(
+  postId: string,
+  sessionToken: string
+): Promise<{ ok: boolean; error?: string; status: number }> {
+  if (useMockDb()) {
+    return mockReportPost(postId, sessionToken);
+  }
+
+  const supabase = getSupabaseServer();
+  if (!supabase) return mockReportPost(postId, sessionToken);
+
+  const reporterHash = hashSessionToken(sessionToken);
+
+  const { error: insertError } = await supabase.from("post_reports").insert({
+    post_id: postId,
+    reporter_session_hash: reporterHash,
+  });
+
+  if (insertError) {
+    if (insertError.code === "23505") {
+      return { status: 409, ok: false, error: "이미 신고한 글입니다." };
+    }
+    return { status: 500, ok: false, error: insertError.message };
+  }
+
+  const { data: post, error: fetchError } = await supabase
+    .from("posts")
+    .select("report_count")
+    .eq("id", postId)
+    .single();
+
+  if (fetchError || !post) {
+    return { status: 404, ok: false, error: "게시글을 찾을 수 없습니다." };
+  }
+
+  const nextCount = (post.report_count as number) + 1;
+  const { error: updateError } = await supabase
+    .from("posts")
+    .update({
+      report_count: nextCount,
+      is_hidden: nextCount >= REPORT_HIDE_THRESHOLD,
+    })
+    .eq("id", postId);
+
+  if (updateError) {
+    return { status: 500, ok: false, error: updateError.message };
+  }
+
+  return { status: 200, ok: true };
+}
+
+export async function cleanupExpiredPosts(
+  limit = 500
+): Promise<{ deleted: number }> {
+  if (useMockDb()) {
+    return mockCleanupExpired(limit);
+  }
+
+  const supabase = getSupabaseServer();
+  if (!supabase) return mockCleanupExpired(limit);
+
+  const { data: rows, error: selectError } = await supabase
+    .from("posts")
+    .select("id")
+    .lte("expires_at", new Date().toISOString())
+    .limit(limit);
+
+  if (selectError) throw new Error(selectError.message);
+  if (!rows?.length) return { deleted: 0 };
+
+  const ids = rows.map((r) => r.id as string);
+  const { error: deleteError } = await supabase
+    .from("posts")
+    .delete()
+    .in("id", ids);
+
+  if (deleteError) throw new Error(deleteError.message);
+  return { deleted: ids.length };
+}

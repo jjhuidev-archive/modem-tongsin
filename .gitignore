@@ -32,6 +32,10 @@ yarn-error.log*
 
 # env files (can opt-in for committing if needed)
 .env*
+!.env.example
+
+# 행안부 원본 TXT (~2.5MB) — fetch 후 로컬 보관
+/data/source/법정동코드_전체자료.txt
 
 # vercel
 .vercel

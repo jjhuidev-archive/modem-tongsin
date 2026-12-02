@@ -1,36 +1,47 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# 모뎀통신 (modem-tongsin)
 
-## Getting Started
+90년대 PC통신·초기 웹 게시판 감성의 **위치 기반 휘발성 익명 채널** (Next.js App Router).
 
-First, run the development server:
+## 채널 코드 (행정안전부 법정동코드)
+
+- `region_code`는 **`KR-ALL-PLAZA`** 또는 **10자리 법정동코드** (읍·면·동 단위, `XXXXXXXXXX`)
+- 데이터: [행정표준코드관리시스템](https://www.code.go.kr/stdcode/regCodeL.do) 법정동코드 전체자료
 
 ```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+npm run build:bjdong:fetch   # code.go.kr에서 TXT 다운로드 (최초 1회)
+npm run build:bjdong       # public/data/bjdong/*.json 생성 (현행 읍면동 약 5,000건)
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+## 로컬 실행
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+```bash
+npm install
+npm run dev
+```
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+`NEXT_PUBLIC_SUPABASE_URL`이 없으면 **인메모리 Mock DB**로 동작합니다 (`MOCK DB` 배지 표시).
 
-## Learn More
+## Supabase 연결
 
-To learn more about Next.js, take a look at the following resources:
+1. `schema.sql`을 Supabase SQL Editor에서 실행
+2. `.env.example`을 참고해 `.env.local` 작성:
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+```
+NEXT_PUBLIC_SUPABASE_URL=
+NEXT_PUBLIC_SUPABASE_ANON_KEY=
+SUPABASE_SERVICE_ROLE_KEY=
+CRON_SECRET=
+```
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+## Vercel 배포
 
-## Deploy on Vercel
+- `vercel.json`의 Cron이 매시 `GET /api/cron/cleanup` 호출
+- Vercel 환경변수에 `CRON_SECRET` 설정 후, Cron 요청 시 `Authorization: Bearer <CRON_SECRET>` 또는 `x-cron-secret` 헤더 사용
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+## 주요 경로
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+| 경로 | 설명 |
+|------|------|
+| `/api/posts` | 글 목록(GET) · 작성(POST) |
+| `/api/posts/[id]/report` | 신고 |
+| `/api/cron/cleanup` | 만료 글 삭제 (최대 500건) |
