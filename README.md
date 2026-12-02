@@ -35,7 +35,7 @@ CRON_SECRET=
 
 ## Vercel 배포
 
-- `vercel.json`의 Cron이 매시 `GET /api/cron/cleanup` 호출
+- `vercel.json`의 Cron이 매일 00:00(UTC)에 `GET /api/cron/cleanup` 호출 (Hobby 플랜: 일 1회만 가능, 시간당은 Pro 필요)
 - Vercel 환경변수에 `CRON_SECRET` 설정 후, Cron 요청 시 `Authorization: Bearer <CRON_SECRET>` 또는 `x-cron-secret` 헤더 사용
 
 ## 주요 경로
