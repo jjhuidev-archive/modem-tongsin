@@ -35,7 +35,9 @@ CRON_SECRET=
 
 ## Vercel 배포
 
-- `vercel.json`의 Cron이 매일 00:00(UTC)에 `GET /api/cron/cleanup` 호출 (Hobby 플랜: 일 1회만 가능, 시간당은 Pro 필요)
+- `vercel.json` Cron (Hobby: 각 job은 **하루 1회**만 가능, Pro에서만 같은 경로를 여러 시각에 반복 가능)
+  - `0 0 * * *` → `GET /api/cron/cleanup` (00:00 UTC)
+  - `0 3 * * *` → `GET /api/cron/system-broadcast` (12:00 KST). Pro 예시: `0 22,3,9,13 * * *` (07·12·18·22 KST)
 - Vercel 환경변수에 `CRON_SECRET` 설정 후, Cron 요청 시 `Authorization: Bearer <CRON_SECRET>` 또는 `x-cron-secret` 헤더 사용
 
 ## 주요 경로
@@ -45,4 +47,4 @@ CRON_SECRET=
 | `/api/posts` | 글 목록(GET) · 작성(POST) |
 | `/api/posts/[id]/report` | 신고 |
 | `/api/cron/cleanup` | 만료 글 삭제 (최대 500건) |
-| `/api/cron/system-broadcast` | 전 채널 동일 SYSTEM 날씨 한 줄 (07·12·18·22 KST, 전국 좌표 1회 조회) |
+| `/api/cron/system-broadcast` | 전 채널 동일 SYSTEM 날씨 한 줄 (배포 기본: 12:00 KST 1회 / Pro에서 07·12·18·22 KST 가능) |

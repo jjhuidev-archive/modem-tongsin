@@ -6,7 +6,7 @@
     },
     {
       "path": "/api/cron/system-broadcast",
-      "schedule": "0 22,3,9,13 * * *"
+      "schedule": "0 3 * * *"
     }
   ]
 }
