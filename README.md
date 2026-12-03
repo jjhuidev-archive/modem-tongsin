@@ -45,3 +45,4 @@ CRON_SECRET=
 | `/api/posts` | 글 목록(GET) · 작성(POST) |
 | `/api/posts/[id]/report` | 신고 |
 | `/api/cron/cleanup` | 만료 글 삭제 (최대 500건) |
+| `/api/cron/system-broadcast` | 전 채널 동일 SYSTEM 날씨 한 줄 (07·12·18·22 KST, 전국 좌표 1회 조회) |

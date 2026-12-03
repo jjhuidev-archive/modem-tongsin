@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, type RefObject } from "react";
 import {
   getRegionLabel,
   loadBjdongIndex,
@@ -15,9 +15,14 @@ import styles from "@/styles/retro.module.css";
 interface ChannelPickerProps {
   value: string;
   onChange: (code: string) => void;
+  searchInputRef?: RefObject<HTMLInputElement | null>;
 }
 
-export function ChannelPicker({ value, onChange }: ChannelPickerProps) {
+export function ChannelPicker({
+  value,
+  onChange,
+  searchInputRef,
+}: ChannelPickerProps) {
   const [query, setQuery] = useState("");
   const [hits, setHits] = useState<
     { code: string; shortLabel: string; label: string }[]
@@ -30,7 +35,7 @@ export function ChannelPicker({ value, onChange }: ChannelPickerProps) {
   >([]);
   /** 전체 광장일 때도 시·군·구·동 셀렉트를 펼치기 위한 플래그 */
   const [cascadeOpen, setCascadeOpen] = useState(false);
-
+  const [hitIndex, setHitIndex] = useState(-1);
   useEffect(() => {
     void loadBjdongIndex().then((idx) => setSidos(idx.sidos));
   }, []);
@@ -71,6 +76,27 @@ export function ChannelPicker({ value, onChange }: ChannelPickerProps) {
     return () => clearTimeout(t);
   }, [query, runSearch]);
 
+  useEffect(() => {
+    setHitIndex(hits.length > 0 ? 0 : -1);
+  }, [hits]);
+
+  const applyHit = useCallback(
+    (code: string) => {
+      onChange(code);
+      setQuery("");
+      setHits([]);
+      setHitIndex(-1);
+    },
+    [onChange]
+  );
+
+  const commitFromCascade = useCallback(
+    (code: string) => {
+      onChange(code);
+    },
+    [onChange]
+  );
+
   const dongs =
     sidoFile?.sigungu.find((s) => s.code === sggCode)?.dongs ?? [];
 
@@ -82,30 +108,60 @@ export function ChannelPicker({ value, onChange }: ChannelPickerProps) {
     value === PLAZA_REGION_CODE && !cascadeOpen ? PLAZA_REGION_CODE : sido;
 
   return (
-    <div className={styles.channelPicker}>
-      <label className={styles.channelPickerBlock}>
+    <div className={styles.channelPicker} data-channel-search>
+      <label
+        className={`${styles.channelPickerBlock}`}
+        data-dos-row
+        data-dos-cross="toolbar"
+      >
         <span className={styles.channelPickerLabel}>법정동 검색</span>
         <input
+          ref={searchInputRef}
           className={styles.channelSearch}
+          data-dos-nav-item
           type="search"
           value={query}
           onChange={(e) => setQuery(e.target.value)}
-          placeholder="동·읍·면 이름 (예: 역삼동, 해운대)"
+          onKeyDown={(e) => {
+            if (hits.length === 0) return;
+            if (e.key === "ArrowDown") {
+              e.preventDefault();
+              setHitIndex((i) => (i < hits.length - 1 ? i + 1 : 0));
+              return;
+            }
+            if (e.key === "ArrowUp") {
+              e.preventDefault();
+              setHitIndex((i) => (i > 0 ? i - 1 : hits.length - 1));
+              return;
+            }
+            if (e.key === "Enter" && hitIndex >= 0) {
+              e.preventDefault();
+              applyHit(hits[hitIndex]!.code);
+              return;
+            }
+            if (e.key === "Escape") {
+              e.preventDefault();
+              setHits([]);
+              setQuery("");
+              setHitIndex(-1);
+            }
+          }}
+          placeholder="동·읍·면 이름 (예: 역삼동, 해운대)  F2"
           autoComplete="off"
+          aria-keyshortcuts="F2"
         />
       </label>
+      <div className={styles.channelDivider}>------------------</div>
+
       {hits.length > 0 ? (
-        <ul className={styles.channelHits}>
-          {hits.map((h) => (
-            <li key={h.code}>
+        <ul className={styles.channelHits} data-channel-hits>
+          {hits.map((h, i) => (
+            <li key={h.code} data-dos-row data-dos-cross="toolbar">
               <button
                 type="button"
-                className={styles.channelHitBtn}
-                onClick={() => {
-                  onChange(h.code);
-                  setQuery("");
-                  setHits([]);
-                }}
+                data-dos-nav-item
+                className={`${styles.channelHitBtn}${i === hitIndex ? ` ${styles.channelHitBtnActive}` : ""}`}
+                onClick={() => applyHit(h.code)}
               >
                 {h.shortLabel}{" "}
                 <span className={styles.channelHitCode}>{h.code}</span>
@@ -115,66 +171,77 @@ export function ChannelPicker({ value, onChange }: ChannelPickerProps) {
         </ul>
       ) : null}
 
-      <div className={styles.channelCascade}>
-        <select
-          className={styles.select}
-          value={sidoSelectValue}
-          onChange={(e) => {
-            const v = e.target.value;
-            if (v === PLAZA_REGION_CODE) {
-              setCascadeOpen(false);
+      <div
+        className={styles.channelCascade}
+        data-dos-row
+        data-dos-cross="toolbar"
+      >
+          <select
+            className={`${styles.select} ${styles.channelSearch}`}
+            data-dos-nav-item
+            value={sidoSelectValue}
+            onChange={(e) => {
+              const v = e.target.value;
+              if (v === PLAZA_REGION_CODE) {
+                setCascadeOpen(false);
+                setSggCode("");
+                commitFromCascade(PLAZA_REGION_CODE);
+                return;
+              }
+              setSido(v);
               setSggCode("");
-              onChange(PLAZA_REGION_CODE);
-              return;
-            }
-            setSido(v);
-            setSggCode("");
-            setCascadeOpen(true);
-          }}
-        >
-          <option value={PLAZA_REGION_CODE}>전체 광장</option>
-          {sidos.map((s) => (
-            <option key={s.code} value={s.code}>
-              {s.name} ({s.dongCount})
-            </option>
-          ))}
-        </select>
+              setCascadeOpen(true);
+            }}
+          >
+            <option value={PLAZA_REGION_CODE}>전체 광장</option>
+            {sidos.map((s) => (
+              <option key={s.code} value={s.code}>
+                {s.name} ({s.dongCount})
+              </option>
+            ))}
+          </select>
 
-        {showCascade && sidoFile ? (
-          <>
-            <select
-              className={styles.select}
-              value={sggCode}
-              onChange={(e) => {
-                const c = e.target.value;
-                setSggCode(c);
-                if (c) onChange(c);
-              }}
-            >
-              <option value="">시·군·구 선택</option>
-              {sidoFile.sigungu.map((s) => (
-                <option key={s.code} value={s.code}>
-                  {s.name}
-                </option>
-              ))}
-            </select>
+          {showCascade && sidoFile ? (
+            <>
+              <select
+                className={`${styles.select} ${styles.channelSearch}`}
+                data-dos-nav-item
+                value={sggCode}
+                onChange={(e) => {
+                  const c = e.target.value;
+                  setSggCode(c);
+                  if (c) commitFromCascade(c);
+                }}
+              >
+                <option value="">시·군·구 선택</option>
+                {sidoFile.sigungu.map((s) => (
+                  <option key={s.code} value={s.code}>
+                    {s.name}
+                  </option>
+                ))}
+              </select>
 
-            <select
-              className={styles.select}
-              value={isBjdongCode(value) && value.slice(5, 8) !== "000" ? value : ""}
-              onChange={(e) => {
-                if (e.target.value) onChange(e.target.value);
-              }}
-            >
-              <option value="">읍·면·동 선택</option>
-              {dongs.map((d) => (
-                <option key={d.code} value={d.code}>
-                  {d.name}
-                </option>
-              ))}
-            </select>
-          </>
-        ) : null}
+              <select
+                className={`${styles.select} ${styles.channelSearch}`}
+                data-dos-nav-item
+                value={
+                  isBjdongCode(value) && value.slice(5, 8) !== "000"
+                    ? value
+                    : ""
+                }
+                onChange={(e) => {
+                  if (e.target.value) commitFromCascade(e.target.value);
+                }}
+              >
+                <option value="">읍·면·동 선택</option>
+                {dongs.map((d) => (
+                  <option key={d.code} value={d.code}>
+                    {d.name}
+                  </option>
+                ))}
+              </select>
+            </>
+          ) : null}
       </div>
     </div>
   );

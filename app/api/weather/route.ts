@@ -5,6 +5,10 @@ import {
   resolveWeatherPlace,
 } from "@/lib/weather-region.server";
 
+const NO_STORE_HEADERS = {
+  "Cache-Control": "private, no-store, max-age=0, must-revalidate",
+};
+
 export async function GET(request: NextRequest) {
   const regionCode = request.nextUrl.searchParams.get("region_code");
   if (!regionCode) {
@@ -26,7 +30,7 @@ export async function GET(request: NextRequest) {
   }
 
   try {
-    const [{ placeLabel, newsQuery }, coords] = await Promise.all([
+    const [{ placeLabel }, coords] = await Promise.all([
       resolveWeatherPlace(regionCode),
       resolveCoordsForRegion(regionCode, override),
     ]);
@@ -34,11 +38,14 @@ export async function GET(request: NextRequest) {
       lat: coords.lat,
       lng: coords.lng,
       placeLabel,
-      newsQuery,
+      fresh: true,
     });
-    return NextResponse.json(bundle);
+    return NextResponse.json(bundle, { headers: NO_STORE_HEADERS });
   } catch (e) {
     const message = e instanceof Error ? e.message : "날씨 조회 실패";
-    return NextResponse.json({ error: message }, { status: 502 });
+    return NextResponse.json(
+      { error: message },
+      { status: 502, headers: NO_STORE_HEADERS }
+    );
   }
 }

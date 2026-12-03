@@ -1,3 +1,6 @@
+@import url("https://fonts.googleapis.com/css2?family=Nanum+Gothic+Coding&display=swap");
+@import url("https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;700&display=swap");
+
 @font-face {
   font-family: "DungGeunMo";
   src: url("https://cdn.jsdelivr.net/gh/projectnoonnu/noonfonts_six@1.0/DungGeunMo.woff")
@@ -8,42 +11,63 @@
 }
 
 :root {
-  --font-dunggeunmo: "DungGeunMo", "Courier New", monospace;
-  --font-mono: "Courier New", Consolas, monospace;
+  --font-ui: "Nanum Gothic Coding", "D2Coding", "GulimChe", "DungGeunMo",
+    "Courier New", monospace;
+  --font-mono: "Nanum Gothic Coding", "Courier New", Consolas, monospace;
 
-  --bg-deep: #000080;
-  --panel-bg: #0a1850;
-  --frame-border: #5a7aff;
-  --title-start: #0000aa;
-  --title-end: #000060;
-  --title-fg: #ffff55;
-  --text-main: #e0e0e0;
-  --text-dim: #9ab0d0;
-  --accent-cyan: #00ffff;
+  --bg-deep: #0000aa;
+  --panel-bg: #0000aa;
+  --frame-border: #aaaaaa;
+  --frame-border-cyan: #55ffff;
+  --bar-bg: #aaaaaa;
+  --bar-fg: #0000aa;
+  --title-start: #aaaaaa;
+  --title-end: #aaaaaa;
+  --title-fg: #0000aa;
+  --text-main: #ffffff;
+  --text-dim: #aaaaaa;
+  --accent-cyan: #55ffff;
   --accent-yellow: #ffff55;
-  --input-bg: #050d2e;
-  --btn-bg: #0d2168;
-  --btn-hover: #1a3a9e;
+  --accent-error: #ff5555;
+  --accent-success: #55ff55;
+  --input-bg: #000080;
+  --btn-bg: transparent;
+  --btn-hover: #ffff55;
+  --btn-hover-fg: #0000aa;
+  --font-size-base: 15px;
+  --line-height-base: 1.55;
 }
 
 html[data-theme="terminal"] {
-  --bg-deep: #0a192f;
-  --panel-bg: #0d1f12;
-  --frame-border: #3d7a4a;
-  --title-start: #1a3d24;
-  --title-end: #0a1a10;
-  --title-fg: #a8ffb0;
-  --text-main: #c8f0c8;
-  --text-dim: #7aaa7a;
-  --accent-cyan: #7dff9a;
-  --accent-yellow: #d4ff6a;
-  --input-bg: #081408;
-  --btn-bg: #142818;
-  --btn-hover: #245a30;
+  --font-ui: "IBM Plex Mono", "Courier New", monospace;
+  --font-mono: "IBM Plex Mono", "Courier New", monospace;
+
+  --bg-deep: #0a0a0a;
+  --panel-bg: #050505;
+  --frame-border: #1a9940;
+  --frame-border-cyan: #1a9940;
+  --bar-bg: #1a9940;
+  --bar-fg: #000000;
+  --title-start: #1a9940;
+  --title-end: #1a9940;
+  --title-fg: #000000;
+  --text-main: #33ff66;
+  --text-dim: #1a9940;
+  --accent-cyan: #55ffff;
+  --accent-yellow: #ffaa33;
+  --accent-error: #ff5555;
+  --accent-success: #33ff66;
+  --input-bg: #050505;
+  --btn-bg: transparent;
+  --btn-hover: #1a9940;
+  --btn-hover-fg: #000000;
+  --font-size-base: 14px;
+  --line-height-base: 1.35;
 }
 
 html {
   height: 100%;
+  touch-action: manipulation;
 }
 
 html,
@@ -57,12 +81,9 @@ body {
   margin: 0;
   color: var(--text-main);
   background: var(--bg-deep);
-  background-image: radial-gradient(
-    ellipse at top,
-    rgba(0, 255, 255, 0.06),
-    transparent 55%
-  );
-  font-family: var(--font-dunggeunmo);
+  font-family: var(--font-ui);
+  font-size: var(--font-size-base);
+  line-height: var(--line-height-base);
   -webkit-font-smoothing: none;
   -moz-osx-font-smoothing: auto;
 }
@@ -73,10 +94,32 @@ body {
 
 button,
 select,
-textarea {
+textarea,
+input {
   font: inherit;
 }
 
 a {
   color: var(--accent-cyan);
+}
+
+@keyframes blink {
+  50% {
+    opacity: 0;
+  }
+}
+
+html[data-theme="terminal"] body::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  background: repeating-linear-gradient(
+    0deg,
+    transparent,
+    transparent 2px,
+    rgba(0, 0, 0, 0.12) 2px,
+    rgba(0, 0, 0, 0.12) 4px
+  );
+  z-index: 100;
 }

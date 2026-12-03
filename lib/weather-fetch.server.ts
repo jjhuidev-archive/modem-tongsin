@@ -1,21 +1,46 @@
+import {
+  formatDustSnippet,
+  overallDustGrade,
+  type DustGrade,
+} from "./air-quality";
 import { formatWeatherLine } from "./weather-codes";
 import { isWeatherNewsTitle } from "./weather-news-filter";
-import { WEATHER_NEWS_LIMIT, type WeatherHeadline } from "./weather-types";
+import {
+  WEATHER_NEWS_LIMIT,
+  WEATHER_NEWS_MAX_AGE_HOURS,
+  WEATHER_NEWS_QUERIES,
+  type WeatherHeadline,
+} from "./weather-types";
 
 export type { WeatherHeadline };
 
 export type WeatherBundle = {
   place: string;
   line: string;
+  /** 미세·초미세 요약 (μg/m³, 환경부 등급) — 없으면 null */
+  dustLine: string | null;
+  dustGrade: DustGrade | null;
   news: WeatherHeadline[];
+  weatherCode: number;
 };
 
 const OPEN_METEO =
   "https://api.open-meteo.com/v1/forecast?timezone=Asia%2FSeoul";
+const OPEN_METEO_AQ =
+  "https://air-quality-api.open-meteo.com/v1/air-quality?timezone=Asia%2FSeoul";
+
+type FetchCacheMode = { fresh?: boolean };
+
+function weatherFetchInit(fresh?: boolean): RequestInit {
+  return fresh
+    ? { cache: "no-store" }
+    : { next: { revalidate: 600 } };
+}
 
 export async function fetchCurrentWeather(
   lat: number,
-  lng: number
+  lng: number,
+  options?: FetchCacheMode
 ): Promise<{
   weatherCode: number;
   temperature: number;
@@ -29,9 +54,10 @@ export async function fetchCurrentWeather(
     current:
       "temperature_2m,relative_humidity_2m,apparent_temperature,weather_code,wind_speed_10m",
   });
-  const res = await fetch(`${OPEN_METEO}&${params.toString()}`, {
-    next: { revalidate: 600 },
-  });
+  const res = await fetch(
+    `${OPEN_METEO}&${params.toString()}`,
+    weatherFetchInit(options?.fresh)
+  );
   if (!res.ok) throw new Error("Open-Meteo 조회 실패");
   const data = (await res.json()) as {
     current?: {
@@ -53,6 +79,33 @@ export async function fetchCurrentWeather(
     humidity: c.relative_humidity_2m ?? 0,
     windKmh: (c.wind_speed_10m ?? 0) * 3.6,
   };
+}
+
+export async function fetchCurrentAirQuality(
+  lat: number,
+  lng: number,
+  options?: FetchCacheMode
+): Promise<{ pm10: number; pm25: number } | null> {
+  const params = new URLSearchParams({
+    latitude: String(lat),
+    longitude: String(lng),
+    current: "pm10,pm2_5",
+  });
+  try {
+    const res = await fetch(
+      `${OPEN_METEO_AQ}&${params.toString()}`,
+      weatherFetchInit(options?.fresh)
+    );
+    if (!res.ok) return null;
+    const data = (await res.json()) as {
+      current?: { pm10?: number; pm2_5?: number };
+    };
+    const c = data.current;
+    if (c?.pm10 == null || c.pm2_5 == null) return null;
+    return { pm10: c.pm10, pm25: c.pm2_5 };
+  } catch {
+    return null;
+  }
 }
 
 function decodeXmlText(raw: string): string {
@@ -101,6 +154,30 @@ export async function fetchWeatherNews(
   return items;
 }
 
+function headlinePublishedMs(item: WeatherHeadline): number | null {
+  if (!item.publishedAt) return null;
+  const ms = Date.parse(item.publishedAt);
+  return Number.isFinite(ms) ? ms : null;
+}
+
+function isRecentHeadline(item: WeatherHeadline, nowMs: number): boolean {
+  const ms = headlinePublishedMs(item);
+  if (ms == null) return true;
+  const maxAgeMs = WEATHER_NEWS_MAX_AGE_HOURS * 60 * 60 * 1000;
+  return nowMs - ms <= maxAgeMs;
+}
+
+function sortHeadlinesByRecency(items: WeatherHeadline[]): WeatherHeadline[] {
+  return [...items].sort((a, b) => {
+    const am = headlinePublishedMs(a);
+    const bm = headlinePublishedMs(b);
+    if (am == null && bm == null) return 0;
+    if (am == null) return 1;
+    if (bm == null) return -1;
+    return bm - am;
+  });
+}
+
 function takeUniqueHeadlines(
   source: WeatherHeadline[],
   limit: number
@@ -117,23 +194,68 @@ function takeUniqueHeadlines(
   return out;
 }
 
+/** 최근 N건 풀에서 매 요청마다 다른 3건 노출 (F5 시 체감 갱신) */
+const WEATHER_NEWS_POOL = 15;
+
+function pickRotatingHeadlines(
+  pool: WeatherHeadline[],
+  limit: number
+): WeatherHeadline[] {
+  if (pool.length <= limit) return pool;
+  const maxStart = pool.length - limit;
+  const start = Math.floor(Math.random() * (maxStart + 1));
+  return pool.slice(start, start + limit);
+}
+
 function pickWeatherHeadlines(raw: WeatherHeadline[]): WeatherHeadline[] {
-  const weatherOnly = raw.filter((item) => isWeatherNewsTitle(item.title));
-  const picked = takeUniqueHeadlines(weatherOnly, WEATHER_NEWS_LIMIT);
-  if (picked.length > 0) return picked;
-  return takeUniqueHeadlines(raw, WEATHER_NEWS_LIMIT);
+  const nowMs = Date.now();
+  const recent = sortHeadlinesByRecency(
+    raw.filter((item) => isRecentHeadline(item, nowMs))
+  );
+  const weatherOnly = recent.filter((item) => isWeatherNewsTitle(item.title));
+  const pool = takeUniqueHeadlines(weatherOnly, WEATHER_NEWS_POOL);
+  if (pool.length > 0) {
+    return pickRotatingHeadlines(pool, WEATHER_NEWS_LIMIT);
+  }
+  const fallback = takeUniqueHeadlines(recent, WEATHER_NEWS_POOL);
+  return pickRotatingHeadlines(fallback, WEATHER_NEWS_LIMIT);
+}
+
+/** 네이버 날씨처럼 전국·최근 기상 뉴스 위주 (Google News RSS) */
+export async function fetchLatestWeatherNews(
+  limit = 32
+): Promise<WeatherHeadline[]> {
+  const merged: WeatherHeadline[] = [];
+  const seen = new Set<string>();
+  for (const query of WEATHER_NEWS_QUERIES) {
+    const batch = await fetchWeatherNews(query, 20);
+    for (const item of batch) {
+      const key = item.title.slice(0, 80);
+      if (seen.has(key)) continue;
+      seen.add(key);
+      merged.push(item);
+      if (merged.length >= limit) return merged;
+    }
+  }
+  return merged;
 }
 
 export async function buildWeatherBundle(input: {
   lat: number;
   lng: number;
   placeLabel: string;
-  newsQuery: string;
+  /** `/api/weather` 등 사용자 갱신 — 캐시 없이 RSS·Open-Meteo 재조회 */
+  fresh?: boolean;
 }): Promise<WeatherBundle> {
-  const current = await fetchCurrentWeather(input.lat, input.lng);
+  const [current, air] = await Promise.all([
+    fetchCurrentWeather(input.lat, input.lng, { fresh: input.fresh }),
+    fetchCurrentAirQuality(input.lat, input.lng, { fresh: input.fresh }),
+  ]);
+  const dustLine = air ? formatDustSnippet(air.pm10, air.pm25) : null;
+  const dustGrade = air ? overallDustGrade(air.pm10, air.pm25) : null;
   let news: WeatherHeadline[] = [];
   try {
-    const rawNews = await fetchWeatherNews(input.newsQuery);
+    const rawNews = await fetchLatestWeatherNews();
     news = pickWeatherHeadlines(rawNews);
   } catch (e) {
     console.error("weather news fetch failed", e);
@@ -141,6 +263,9 @@ export async function buildWeatherBundle(input: {
   return {
     place: input.placeLabel,
     line: formatWeatherLine(current),
+    dustLine,
+    dustGrade,
     news,
+    weatherCode: current.weatherCode,
   };
 }

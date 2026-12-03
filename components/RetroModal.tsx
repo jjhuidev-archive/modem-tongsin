@@ -40,6 +40,11 @@ function ModalView({
       if (e.key === "Enter" && request.kind === "alert") {
         onClose(true);
       }
+      if (request.kind === "confirm") {
+        const k = e.key.toLowerCase();
+        if (k === "y") onClose(true);
+        if (k === "n") onClose(false);
+      }
     }
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
@@ -152,5 +157,5 @@ export function useRetroModal() {
         )
       : null;
 
-  return { confirm, alert, ModalHost };
+  return { confirm, alert, ModalHost, modalOpen: pending !== null };
 }

@@ -1,10 +1,15 @@
 import { randomUUID } from "crypto";
 import { hashSessionToken } from "./hash";
+import { getOperatorReply, OPERATOR_NICK } from "./operator-reply";
+import { POST_TTL_HOURS } from "./post-ttl";
+import { SYSTEM_NICK } from "./system-constants";
 import type { Post, PostListResponse } from "./types";
 
 const COOLDOWN_MS = 5_000;
 const PAGE_SIZE = 25;
 const REPORT_HIDE_THRESHOLD = 5;
+const OPERATOR_SESSION_HASH = hashSessionToken("modem-tongsin:operator-bot");
+const SYSTEM_SESSION_HASH = hashSessionToken("modem-tongsin:system-broadcast");
 
 type MockReportKey = string;
 
@@ -36,7 +41,7 @@ function seedMockPosts(): StoredPost[] {
       id: randomUUID(),
       region_code: "KR-ALL-PLAZA",
       author_nickname: "광장_느긋한너구리17",
-      body: "○ 하이텔 감성 복구 완료. GPS는 로컬에서만 처리됩니다.",
+      body: "○ 감성 복구 완료. GPS는 로컬에서만 처리됩니다.",
       expires_at: new Date(now + 6 * 60 * 60 * 1000).toISOString(),
       report_count: 0,
       is_hidden: false,
@@ -128,6 +133,27 @@ export async function mockCreatePost(input: {
   };
 
   state.posts.unshift(post);
+
+  if (input.author_nickname !== OPERATOR_NICK) {
+    const reply = getOperatorReply(post.body);
+    if (reply) {
+      const replyAt = now + 50;
+      state.posts.unshift({
+        id: randomUUID(),
+        region_code: input.region_code,
+        author_nickname: OPERATOR_NICK,
+        body: reply,
+        expires_at: new Date(
+          replyAt + input.ttlHours * 60 * 60 * 1000
+        ).toISOString(),
+        report_count: 0,
+        is_hidden: false,
+        created_at: new Date(replyAt).toISOString(),
+        session_hash: OPERATOR_SESSION_HASH,
+      });
+    }
+  }
+
   const publicPost: Post = {
     id: post.id,
     region_code: post.region_code,
@@ -164,6 +190,33 @@ export async function mockReportPost(
   }
 
   return { status: 200, ok: true };
+}
+
+export function mockBroadcastSystemPosts(
+  regionCodes: string[],
+  body: string
+): number {
+  const state = getState();
+  const now = Date.now();
+  const expiresAt = new Date(
+    now + POST_TTL_HOURS * 60 * 60 * 1000
+  ).toISOString();
+  const createdAt = new Date(now).toISOString();
+
+  for (const region_code of regionCodes) {
+    state.posts.unshift({
+      id: randomUUID(),
+      region_code,
+      author_nickname: SYSTEM_NICK,
+      body,
+      expires_at: expiresAt,
+      report_count: 0,
+      is_hidden: false,
+      created_at: createdAt,
+      session_hash: SYSTEM_SESSION_HASH,
+    });
+  }
+  return regionCodes.length;
 }
 
 export async function mockCleanupExpired(

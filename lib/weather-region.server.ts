@@ -94,31 +94,16 @@ async function loadSearchLabels(): Promise<Map<string, string>> {
   return searchLabelMap;
 }
 
-function newsQueryFromLabel(label: string, code: string): string {
-  const parts = label.trim().split(/\s+/);
-  if (isBjdongCode(code)) {
-    const level = getBjdongLevel(code);
-    if (level === "sido" && parts[0]) return `${parts[0]} 날씨`;
-    if (parts.length >= 2) {
-      const local = parts[parts.length - 1];
-      return `${local} 날씨`;
-    }
-  }
-  if (parts.length >= 1) return `${parts[0]} 날씨`;
-  return "한국 날씨";
-}
-
 export async function resolveWeatherPlace(
   regionCode: string
-): Promise<{ placeLabel: string; newsQuery: string }> {
+): Promise<{ placeLabel: string }> {
   if (isPlazaCode(regionCode)) {
-    return { placeLabel: "전국(광장)", newsQuery: "한국 날씨" };
+    return { placeLabel: "전국(광장)" };
   }
   const legacy = getChannelByCode(regionCode);
   if (legacy) {
     return {
       placeLabel: legacy.shortName,
-      newsQuery: newsQueryFromLabel(legacy.label, regionCode),
     };
   }
   if (isBjdongCode(regionCode)) {
@@ -144,10 +129,7 @@ export async function resolveWeatherPlace(
 
     return {
       placeLabel: short,
-      newsQuery: legacyCh
-        ? newsQueryFromLabel(legacyCh.label, regionCode)
-        : newsQueryFromLabel(label, regionCode),
     };
   }
-  return { placeLabel: regionCode, newsQuery: "한국 날씨" };
+  return { placeLabel: regionCode };
 }

@@ -1,4 +1,5 @@
 import { hashSessionToken } from "./hash";
+import { getOperatorReply, OPERATOR_NICK } from "./operator-reply";
 import {
   mockCleanupExpired,
   mockCreatePost,
@@ -7,13 +8,48 @@ import {
 } from "./mock-db";
 import { getSupabaseServer, isSupabaseConfigured } from "./supabase-server";
 import type { Post, PostListResponse } from "./types";
+import type { SupabaseClient } from "@supabase/supabase-js";
 
 const PAGE_SIZE = 25;
 const COOLDOWN_MS = 5_000;
 const REPORT_HIDE_THRESHOLD = 5;
+const OPERATOR_SESSION_HASH = hashSessionToken("modem-tongsin:operator-bot");
 
 export function useMockDb(): boolean {
   return !isSupabaseConfigured();
+}
+
+async function maybeInsertOperatorReply(
+  supabase: SupabaseClient,
+  input: {
+    region_code: string;
+    userBody: string;
+    author_nickname: string;
+    ttlHours: number;
+    afterIso: string;
+  }
+): Promise<void> {
+  if (input.author_nickname === OPERATOR_NICK) return;
+  const reply = getOperatorReply(input.userBody);
+  if (!reply) return;
+
+  const baseMs = new Date(input.afterIso).getTime();
+  const expiresAt = new Date(
+    baseMs + input.ttlHours * 60 * 60 * 1000
+  ).toISOString();
+
+  const { error } = await supabase.from("posts").insert({
+    region_code: input.region_code,
+    author_nickname: OPERATOR_NICK,
+    session_hash: OPERATOR_SESSION_HASH,
+    body: reply,
+    expires_at: expiresAt,
+    created_at: new Date(baseMs + 50).toISOString(),
+  });
+
+  if (error) {
+    console.error("OPERATOR reply insert failed:", error.message);
+  }
 }
 
 export async function listPosts(
@@ -111,7 +147,16 @@ export async function createPost(input: {
     return { status: 500, error: error.message };
   }
 
-  return { status: 201, post: data as Post };
+  const post = data as Post;
+  await maybeInsertOperatorReply(supabase, {
+    region_code: input.region_code,
+    userBody: input.body.trim(),
+    author_nickname: input.author_nickname,
+    ttlHours: input.ttlHours,
+    afterIso: post.created_at,
+  });
+
+  return { status: 201, post };
 }
 
 export async function reportPost(

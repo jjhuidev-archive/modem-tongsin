@@ -1,19 +1,46 @@
 "use client";
 
-import { useState, type KeyboardEvent } from "react";
+import {
+  useCallback,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type RefObject,
+} from "react";
 import { POST_TTL_HOURS } from "@/lib/post-ttl";
+import { useDosBlockCaret } from "@/lib/use-dos-block-caret";
 import { validatePostBody } from "@/lib/validation";
 import styles from "@/styles/retro.module.css";
 
 interface ComposerProps {
   onSubmit: (body: string) => Promise<string | null>;
   disabled?: boolean;
+  textareaRef?: RefObject<HTMLTextAreaElement | null>;
 }
 
-export function Composer({ onSubmit, disabled }: ComposerProps) {
+export function Composer({ onSubmit, disabled, textareaRef }: ComposerProps) {
   const [body, setBody] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [sending, setSending] = useState(false);
+  const [focused, setFocused] = useState(false);
+  const localTextareaRef = useRef<HTMLTextAreaElement | null>(null);
+
+  const setTextareaRef = useCallback(
+    (node: HTMLTextAreaElement | null) => {
+      localTextareaRef.current = node;
+      if (textareaRef) {
+        textareaRef.current = node;
+      }
+    },
+    [textareaRef]
+  );
+
+  const showDosCursor = !disabled && !sending && focused;
+  const { caret, scheduleMeasure } = useDosBlockCaret(
+    localTextareaRef,
+    body,
+    showDosCursor
+  );
 
   const len = body.length;
   const counterClass =
@@ -41,30 +68,78 @@ export function Composer({ onSubmit, disabled }: ComposerProps) {
     if (e.key === "Enter" && !e.shiftKey) {
       e.preventDefault();
       void handleSubmit();
+      return;
     }
+    scheduleMeasure();
   }
 
   return (
     <div className={styles.composerWrap}>
-      <div className={styles.promptRow}>
-        <span className={styles.prompt}>&gt;</span>
-        <textarea
-          className={styles.textarea}
-          value={body}
-          onChange={(e) => setBody(e.target.value)}
-          onKeyDown={onKeyDown}
-          placeholder="메시지 입력… (Enter 전송, Shift+Enter 줄바꿈)"
-          disabled={disabled || sending}
-          maxLength={280}
-          aria-label="게시글 입력"
-        />
+      <div
+        className={styles.commandLine}
+        data-dos-row
+        data-dos-cross="composer"
+      >
+        <span className={styles.commandPrefix}>메시지 &gt;</span>
+        <span className={styles.commandEntry}>
+          <span className={styles.commandInputShell}>
+          <textarea
+            ref={setTextareaRef}
+            className={styles.commandInput}
+            data-dos-nav-item
+            value={body}
+            onChange={(e) => {
+              setBody(e.target.value);
+              scheduleMeasure();
+            }}
+            onKeyDown={onKeyDown}
+            onKeyUp={() => scheduleMeasure()}
+            onClick={() => scheduleMeasure()}
+            onSelect={() => scheduleMeasure()}
+            onScroll={() => scheduleMeasure()}
+            onFocus={() => {
+              setFocused(true);
+              scheduleMeasure();
+            }}
+            onBlur={() => {
+              setFocused(false);
+              scheduleMeasure();
+            }}
+            placeholder={
+              showDosCursor
+                ? undefined
+                : "메시지 입력 (최대 250자)  F6"
+            }
+            disabled={disabled || sending}
+            maxLength={280}
+            rows={1}
+            aria-label="게시글 입력"
+            aria-keyshortcuts="F6"
+            spellCheck={false}
+          />
+          {showDosCursor ? (
+            <span
+              className={styles.dosCursorBlock}
+              aria-hidden
+              style={{
+                top: caret.top,
+                left: caret.left,
+                height: caret.height,
+              }}
+            >
+              █
+            </span>
+          ) : null}
+          </span>
+        </span>
       </div>
-      <div className={styles.composerMeta}>
+      <div className={styles.composerMeta} data-dos-row>
         <span className={styles.ttlNote}>만료 {POST_TTL_HOURS}시간 후</span>
         <span className={counterClass}>{len}/250</span>
         <button
           type="button"
           className={styles.inlineBtn}
+          data-dos-nav-item
           onClick={() => void handleSubmit()}
           disabled={disabled || sending}
         >

@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { useSearchParams } from "next/navigation";
 import { Composer } from "./Composer";
 import { PostRow } from "./PostRow";
 import {
@@ -21,18 +22,28 @@ import {
   resolveRegionFromCoords,
 } from "@/lib/regions-gps";
 import type { Post } from "@/lib/types";
-import { trimNewsTitle } from "@/lib/weather-news-filter";
+import type { DustGrade } from "@/lib/air-quality";
 import type { WeatherHeadline } from "@/lib/weather-types";
+import { WeatherPanel } from "./WeatherPanel";
+import {
+  focusAndSelect,
+  focusTextareaAtCaret,
+  handleDosArrowKey,
+} from "@/lib/dos-keyboard";
 import styles from "@/styles/retro.module.css";
-
-const ASCII_TITLE = `╔══════════════════════════════════════╗
-║  MODEM-TONGSIN  v1.0  [BBS/CHAT]     ║
-║  위치기반 휘발성 익명 채널 — 90s BBS  ║
-╚══════════════════════════════════════╝`;
 
 type ThemeMode = "classic" | "terminal";
 
+function sortPostsChronologically(posts: Post[]): Post[] {
+  return [...posts].sort(
+    (a, b) =>
+      new Date(a.created_at).getTime() - new Date(b.created_at).getTime()
+  );
+}
+
 export function ModemApp({ useMock }: { useMock: boolean }) {
+  const searchParams = useSearchParams();
+  const showWeatherIconGallery = searchParams.get("wxicons") === "1";
   const [regionCode, setRegionCode] = useState(DEFAULT_REGION_CODE);
   const [session, setSession] = useState<ClientSession | null>(null);
   const [posts, setPosts] = useState<Post[]>([]);
@@ -48,6 +59,11 @@ export function ModemApp({ useMock }: { useMock: boolean }) {
   const [idEditing, setIdEditing] = useState(false);
   const [randomModalOpen, setRandomModalOpen] = useState(false);
   const [weatherLine, setWeatherLine] = useState<string | null>(null);
+  const [weatherCode, setWeatherCode] = useState<number | null>(null);
+  const [weatherDustLine, setWeatherDustLine] = useState<string | null>(null);
+  const [weatherDustGrade, setWeatherDustGrade] = useState<DustGrade | null>(
+    null
+  );
   const [weatherPlace, setWeatherPlace] = useState<string | null>(null);
   const [weatherNews, setWeatherNews] = useState<WeatherHeadline[]>([]);
   const [weatherLoading, setWeatherLoading] = useState(false);
@@ -57,10 +73,26 @@ export function ModemApp({ useMock }: { useMock: boolean }) {
     lng: number;
   } | null>(null);
   const idInputRef = useRef<HTMLInputElement>(null);
+  const channelSearchRef = useRef<HTMLInputElement>(null);
+  const composerRef = useRef<HTMLTextAreaElement>(null);
   const weatherFetchSeq = useRef(0);
+  const cmdEchoTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [cmdEcho, setCmdEcho] = useState<string | null>(null);
+  const [channelSidebarOpen, setChannelSidebarOpen] = useState(false);
 
   const channelLabel = useRegionLabel(regionCode);
-  const { confirm: retroConfirm, alert: retroAlert, ModalHost } = useRetroModal();
+  const {
+    confirm: retroConfirm,
+    alert: retroAlert,
+    ModalHost,
+    modalOpen: retroModalOpen,
+  } = useRetroModal();
+
+  const flashCmd = useCallback((msg: string) => {
+    setCmdEcho(msg);
+    if (cmdEchoTimer.current) clearTimeout(cmdEchoTimer.current);
+    cmdEchoTimer.current = setTimeout(() => setCmdEcho(null), 2800);
+  }, []);
 
   useEffect(() => {
     if (session) {
@@ -72,6 +104,14 @@ export function ModemApp({ useMock }: { useMock: boolean }) {
   useEffect(() => {
     if (idEditing) idInputRef.current?.focus();
   }, [idEditing]);
+
+  useEffect(() => {
+    if (retroModalOpen || randomModalOpen || idEditing || !session) return;
+    const id = requestAnimationFrame(() => {
+      focusTextareaAtCaret(composerRef.current);
+    });
+    return () => cancelAnimationFrame(id);
+  }, [session, retroModalOpen, randomModalOpen, idEditing]);
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
@@ -96,9 +136,8 @@ export function ModemApp({ useMock }: { useMock: boolean }) {
           error?: string;
         };
         if (!res.ok) throw new Error(data.error ?? "목록 조회 실패");
-        setPosts((prev) =>
-          append ? [...prev, ...(data.posts ?? [])] : data.posts ?? []
-        );
+        const batch = sortPostsChronologically(data.posts ?? []);
+        setPosts((prev) => (append ? [...batch, ...prev] : batch));
         setNextCursor(data.nextCursor ?? null);
       } catch (e) {
         console.error(e);
@@ -114,15 +153,10 @@ export function ModemApp({ useMock }: { useMock: boolean }) {
   }, [fetchPosts]);
 
   useEffect(() => {
-    function onKeyDown(e: KeyboardEvent) {
-      if (e.key === "F5") {
-        e.preventDefault();
-        void fetchPosts();
-      }
-    }
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [fetchPosts]);
+    return () => {
+      if (cmdEchoTimer.current) clearTimeout(cmdEchoTimer.current);
+    };
+  }, []);
 
   async function handleSubmit(body: string): Promise<string | null> {
     if (!session) return "세션을 불러오는 중입니다.";
@@ -192,6 +226,12 @@ export function ModemApp({ useMock }: { useMock: boolean }) {
       return;
     }
 
+    if (trimmed === session.nickname) {
+      setNicknameError(null);
+      setIdEditing(false);
+      return;
+    }
+
     const ok = await retroConfirm(
       `┌─────────────────────────────┐\n│  닉네임 변경 확인             │\n└─────────────────────────────┘\n\n  ▶ "${trimmed}"\n\n  적용하시겠습니까?\n  (적용 후 일반 텍스트로 표시됩니다.)`,
       { title: "C:\\MODEM\\NICKNAME.EXE", confirmLabel: "적용(Y)" }
@@ -242,6 +282,7 @@ export function ModemApp({ useMock }: { useMock: boolean }) {
         params.set("lat", String(weatherCoords.lat));
         params.set("lng", String(weatherCoords.lng));
       }
+      params.set("_", String(Date.now()));
       const res = await fetch(`/api/weather?${params.toString()}`, {
         cache: "no-store",
       });
@@ -249,16 +290,27 @@ export function ModemApp({ useMock }: { useMock: boolean }) {
         line?: string;
         place?: string;
         news?: WeatherHeadline[];
+        weatherCode?: number;
+        dustLine?: string | null;
+        dustGrade?: DustGrade | null;
         error?: string;
       };
       if (seq !== weatherFetchSeq.current) return;
       if (!res.ok) throw new Error(data.error ?? "날씨 조회 실패");
       setWeatherLine(data.line ?? null);
+      setWeatherCode(
+        typeof data.weatherCode === "number" ? data.weatherCode : null
+      );
+      setWeatherDustLine(data.dustLine ?? null);
+      setWeatherDustGrade(data.dustGrade ?? null);
       setWeatherPlace(data.place ?? null);
       setWeatherNews(data.news ?? []);
     } catch (e) {
       if (seq !== weatherFetchSeq.current) return;
       setWeatherLine(null);
+      setWeatherCode(null);
+      setWeatherDustLine(null);
+      setWeatherDustGrade(null);
       setWeatherPlace(null);
       setWeatherNews([]);
       setWeatherError(e instanceof Error ? e.message : "날씨 조회 실패");
@@ -268,6 +320,12 @@ export function ModemApp({ useMock }: { useMock: boolean }) {
       }
     }
   }, [regionCode, weatherCoords]);
+
+  /** 접속·채널 변경은 useEffect, 수동 주기는 F5 새로고침(피드+날씨·뉴스) */
+  const refreshPage = useCallback(() => {
+    void fetchPosts();
+    void fetchWeather();
+  }, [fetchPosts, fetchWeather]);
 
   const fetchWeatherRef = useRef(fetchWeather);
   fetchWeatherRef.current = fetchWeather;
@@ -302,7 +360,7 @@ export function ModemApp({ useMock }: { useMock: boolean }) {
             onChannelChange(code, true);
             setGeoHint(
               /^\d{10}$/.test(code)
-                ? "내 위치 → 시·군·구 법정동코드로 연결됨. 읍·면·동은 검색·선택으로 좁혀 주세요. (좌표 미전송)"
+                ? null
                 : "가까운 시·군·구를 찾지 못했습니다. 법정동 검색으로 채널을 선택하세요."
             );
           } finally {
@@ -344,6 +402,81 @@ export function ModemApp({ useMock }: { useMock: boolean }) {
     requestMyLocationRef.current(false);
   }, []);
 
+  useEffect(() => {
+    if (retroModalOpen || randomModalOpen) return;
+
+    function onKeyDown(e: KeyboardEvent) {
+      if (e.repeat) return;
+
+      if (handleDosArrowKey(e)) {
+        return;
+      }
+
+      switch (e.key) {
+        case "F2":
+          e.preventDefault();
+          focusAndSelect(channelSearchRef.current);
+          flashCmd("채널 검색");
+          return;
+        case "F3":
+          e.preventDefault();
+          handleLocateMe();
+          flashCmd("내 위치 조회");
+          return;
+        case "F4":
+          e.preventDefault();
+          void fetchWeather();
+          flashCmd("날씨 갱신");
+          return;
+        case "F5":
+          e.preventDefault();
+          refreshPage();
+          flashCmd("새로고침");
+          return;
+        case "F6":
+          e.preventDefault();
+          focusTextareaAtCaret(composerRef.current);
+          flashCmd("메시지 입력");
+          return;
+        case "F7": {
+          e.preventDefault();
+          if (!session) return;
+          if (idEditing) {
+            focusAndSelect(idInputRef.current);
+          } else {
+            startIdEdit();
+          }
+          flashCmd("ID 편집");
+          return;
+        }
+        case "F8":
+          e.preventDefault();
+          setTheme((t) => (t === "classic" ? "terminal" : "classic"));
+          flashCmd("테마 전환");
+          return;
+        case "F9":
+          e.preventDefault();
+          openRandomNicknameModal();
+          flashCmd("랜덤 닉네임");
+          return;
+        default:
+          return;
+      }
+    }
+
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [
+    retroModalOpen,
+    randomModalOpen,
+    refreshPage,
+    fetchWeather,
+    handleLocateMe,
+    flashCmd,
+    session,
+    idEditing,
+  ]);
+
   return (
     <>
       {ModalHost}
@@ -354,213 +487,263 @@ export function ModemApp({ useMock }: { useMock: boolean }) {
         onApply={applyRandomNickname}
       />
       <div className={styles.shell}>
-
-      <header>
-        <div className={styles.titleBar}>
+        <div className={styles.sysBar}>
           <span>MODEM-TONGSIN.EXE</span>
-          <div className={styles.titleBarButtons} aria-hidden>
-            <span className={styles.titleBtn} />
-            <span className={styles.titleBtn} />
-            <span className={styles.titleBtn} />
-          </div>
-        </div>
-        <pre className={styles.ascii}>{ASCII_TITLE}</pre>
-      </header>
-      <section className={styles.panel}>
-        <div className={styles.statusLine}>
           <span>
-            CH=<strong>{channelLabel}</strong>
+            CH = <strong>{channelLabel}</strong>
           </span>
-          <ChannelPicker value={regionCode} onChange={onChannelChange} />
-          {useMock ? (
-            <span className={styles.mockBadge}>MOCK DB</span>
-          ) : null}
-          <button
-            type="button"
-            className={styles.inlineBtn}
-            onClick={handleLocateMe}
-            disabled={geoLoading}
-          >
-            {geoLoading ? "[위치 확인중…]" : "[내 위치 조회]"}
-          </button>
-          <button
-            type="button"
-            className={styles.inlineBtn}
-            onClick={() => void fetchPosts()}
-            disabled={loading}
-          >
-            [새로고침(F5)]
-          </button>
-          <button
-            type="button"
-            className={styles.inlineBtn}
-            onClick={() => void fetchWeather()}
-            disabled={weatherLoading}
-          >
-            {weatherLoading ? "[날씨 갱신중…]" : "[날씨 갱신]"}
-          </button>
-          <button
-            type="button"
-            className={styles.inlineBtn}
-            onClick={() =>
-              setTheme((t) => (t === "classic" ? "terminal" : "classic"))
-            }
-          >
-            [테마:{theme === "classic" ? "클래식" : "터미널"}]
-          </button>
         </div>
-        {weatherLoading && !weatherLine ? (
-          <p className={styles.weatherLine}>WX=날씨·뉴스 불러오는 중…</p>
-        ) : null}
-        {weatherError ? (
-          <p className={styles.weatherLine} style={{ color: "var(--accent-pink)" }}>
-            WX=! {weatherError}
-          </p>
-        ) : null}
-        {weatherLine ? (
-          <p className={styles.weatherLine}>
-            WX=<strong>{weatherPlace ?? channelLabel}</strong> {weatherLine}
-          </p>
-        ) : null}
-        {weatherNews.length > 0 ? (
-          <div className={styles.weatherNews}>
-            <div className={styles.weatherNewsTitle}>── 날씨 뉴스 ──</div>
-            <ul className={styles.weatherNewsList}>
-              {weatherNews.map((item, i) => (
-                <li key={`${item.url}-${i}`}>
-                  <a
-                    href={item.url}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className={styles.weatherNewsLink}
-                    title={item.title}
-                  >
-                    {trimNewsTitle(item.title)}
-                  </a>
-                </li>
-              ))}
-            </ul>
+
+        <div className={styles.contentPad}>
+          <div className={styles.titleBox}>
+            <div className={styles.titleCyan}>
+              MODEM-TONGSIN &nbsp;v1.0 &nbsp;[BBS/CHAT]
+            </div>
+            <div>동네 날씨 공유 채널 — 90s BBS</div>
           </div>
-        ) : null}
-        {!weatherLoading &&
-        weatherLine &&
-        weatherNews.length === 0 &&
-        !weatherError ? (
-          <p className={styles.weatherNewsEmpty}>
-            날씨 뉴스를 불러오지 못했습니다. [날씨 갱신]을 눌러 주세요.
-          </p>
-        ) : null}
-        {geoHint ? (
-          <p className={styles.footerNote} style={{ marginTop: 4 }}>
-            {geoHint}
-          </p>
-        ) : null}
-      </section>
 
-      <section className={`${styles.panel} ${styles.chatZone}`}>
-        <div className={styles.idRow}>
-          <span className={styles.idLabel}>ID=</span>
-          {idEditing ? (
-            <input
-              ref={idInputRef}
-              className={styles.idInput}
-              type="text"
-              value={nicknameDraft}
-              onChange={(e) => {
-                setNicknameDraft(e.target.value);
-                setNicknameError(null);
-              }}
-              onKeyDown={(e) => {
-                if (e.key === "Enter") {
-                  e.preventDefault();
-                  void applyNickname();
-                }
-                if (e.key === "Escape") {
-                  e.preventDefault();
-                  if (session) {
-                    setNicknameDraft(session.nickname);
-                    setIdEditing(false);
-                    setNicknameError(null);
-                  }
-                }
-              }}
-              disabled={!session}
-              maxLength={24}
-              spellCheck={false}
-              autoComplete="off"
-              aria-label="익명 닉네임 편집"
-            />
-          ) : (
-            <span className={styles.idDisplay}>
-              {session?.nickname ?? "…"}
-            </span>
-          )}
-          <button
-            type="button"
-            className={styles.inlineBtn}
-            onClick={toggleIdEditOrApply}
-            disabled={!session}
-          >
-            {idEditing ? "[적용]" : "[편집]"}
-          </button>
-          <button
-            type="button"
-            className={styles.inlineBtn}
-            onClick={openRandomNicknameModal}
-            disabled={!session || idEditing}
-            title={idEditing ? "편집을 마친 뒤 사용하세요" : undefined}
-          >
-            [랜덤]
-          </button>
-        </div>
-        {nicknameError ? (
-          <p className={styles.error}>! {nicknameError}</p>
-        ) : null}
-
-        <div className={styles.feedHeader} style={{ marginTop: 12 }}>
-          ── {channelLabel} 피드 ({posts.length}건 표시) ──
-        </div>
-        {posts.length === 0 && !loading ? (
-          <p className={styles.empty}>
-            아직 글이 없습니다. 첫 메시지를 남겨 보세요.
-          </p>
-        ) : (
-          <ul className={styles.postList}>
-            {posts.map((post, i) => (
-              <PostRow
-                key={post.id}
-                post={post}
-                index={i + 1}
-                reported={reported.has(post.id)}
-                reporting={reportingId === post.id}
-                onReport={handleReport}
-              />
-            ))}
-          </ul>
-        )}
-        {nextCursor ? (
-          <div style={{ marginTop: 10, textAlign: "center" }}>
-            <button
-              type="button"
-              className={styles.inlineBtn}
-              disabled={loading}
-              onClick={() => void fetchPosts(nextCursor, true)}
+          <div className={styles.mainColumns}>
+            <aside
+              className={`${styles.sidebar}${channelSidebarOpen ? "" : ` ${styles.sidebarMobileClosed}`}`}
+              data-dos-col="channel"
+              aria-label="채널 선택"
             >
-              [더 보기]
-            </button>
+              <button
+                type="button"
+                className={styles.sidebarTitle}
+                data-dos-nav-item
+                aria-expanded={channelSidebarOpen}
+                aria-controls="channel-sidebar-body"
+                onClick={() => {
+                  if (!window.matchMedia("(max-width: 640px)").matches) return;
+                  setChannelSidebarOpen((open) => !open);
+                }}
+              >
+                <span className={styles.sidebarTitleDesktop}>◈ 채 널 ◈</span>
+                <span className={styles.sidebarTitleMobile}>
+                  {channelSidebarOpen
+                    ? "▲ ◈ 채 널 ◈"
+                    : `▼ ◈ 채 널 ◈ · ${channelLabel}`}
+                </span>
+              </button>
+              <div
+                id="channel-sidebar-body"
+                className={styles.sidebarBody}
+              >
+                <ChannelPicker
+                  value={regionCode}
+                  onChange={onChannelChange}
+                  searchInputRef={channelSearchRef}
+                />
+                {useMock ? (
+                  <div className={styles.mockBadge}>MOCK DB</div>
+                ) : null}
+              </div>
+            </aside>
+
+            <div className={styles.mainPane} data-dos-col="main">
+              <div
+                className={styles.statusLine}
+                data-dos-row
+                data-dos-cross="toolbar"
+                data-dos-down="composer"
+              >
+                <button
+                  type="button"
+                  className={styles.inlineBtn}
+                  data-dos-nav-item
+                  onClick={handleLocateMe}
+                  disabled={geoLoading}
+                >
+                  {geoLoading ? "[위치 확인중…]" : "[내 위치(F3)]"}
+                </button>
+                <button
+                  type="button"
+                  className={styles.inlineBtn}
+                  data-dos-nav-item
+                  onClick={() => refreshPage()}
+                  disabled={loading}
+                >
+                  [새로고침(F5)]
+                </button>
+                <button
+                  type="button"
+                  className={styles.inlineBtn}
+                  data-dos-nav-item
+                  onClick={() => void fetchWeather()}
+                  disabled={weatherLoading}
+                >
+                  {weatherLoading ? "[날씨 갱신중…]" : "[날씨(F4)]"}
+                </button>
+                <button
+                  type="button"
+                  className={styles.inlineBtn}
+                  data-dos-nav-item
+                  onClick={() =>
+                    setTheme((t) => (t === "classic" ? "terminal" : "classic"))
+                  }
+                >
+                  [테마(F8):{theme === "classic" ? "클래식" : "터미널"}]
+                </button>
+              </div>
+
+              <WeatherPanel
+                placeLabel={weatherPlace ?? channelLabel}
+                loading={weatherLoading}
+                error={weatherError}
+                line={weatherLine}
+                code={weatherCode}
+                dustLine={weatherDustLine}
+                dustGrade={weatherDustGrade}
+                news={weatherNews}
+                showIconGallery={showWeatherIconGallery}
+              />
+              {geoHint ? (
+                <p className={styles.footerNote}>{geoHint}</p>
+              ) : null}
+
+              <section
+                className={styles.idPanel}
+                aria-label="익명 ID"
+              >
+                <div
+                  className={styles.idRow}
+                  data-dos-row
+                  data-dos-down="composer"
+                >
+                  <span className={styles.idLabel}>ID=</span>
+                  {idEditing ? (
+                    <input
+                      ref={idInputRef}
+                      className={styles.idInput}
+                      type="text"
+                      value={nicknameDraft}
+                      onChange={(e) => {
+                        setNicknameDraft(e.target.value);
+                        setNicknameError(null);
+                      }}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter") {
+                          e.preventDefault();
+                          void applyNickname();
+                        }
+                        if (e.key === "Escape") {
+                          e.preventDefault();
+                          if (session) {
+                            setNicknameDraft(session.nickname);
+                            setIdEditing(false);
+                            setNicknameError(null);
+                          }
+                        }
+                      }}
+                      disabled={!session}
+                      maxLength={24}
+                      spellCheck={false}
+                      autoComplete="off"
+                      aria-label="익명 닉네임 편집"
+                      aria-keyshortcuts="F7"
+                    />
+                  ) : (
+                    <span className={styles.idDisplay}>
+                      {session?.nickname ?? "…"}
+                    </span>
+                  )}
+                  <button
+                    type="button"
+                    className={styles.inlineBtn}
+                    data-dos-nav-item
+                    onClick={toggleIdEditOrApply}
+                    disabled={!session}
+                  >
+                    {idEditing ? "[적용]" : "[편집(F7)]"}
+                  </button>
+                  <button
+                    type="button"
+                    className={styles.inlineBtn}
+                    data-dos-nav-item
+                    onClick={openRandomNicknameModal}
+                    disabled={!session || idEditing}
+                    title={idEditing ? "편집을 마친 뒤 사용하세요" : undefined}
+                  >
+                    [랜덤(F9)]
+                  </button>
+                </div>
+                {nicknameError ? (
+                  <p className={styles.error}>! {nicknameError}</p>
+                ) : null}
+              </section>
+
+              <div className={styles.feedHeader}>
+                ── {channelLabel} 피드 ({posts.length}건 표시) ──
+              </div>
+              <div className={styles.feedScroll}>
+                {nextCursor ? (
+                  <div style={{ marginBottom: 8 }} data-dos-row>
+                    <button
+                      type="button"
+                      className={styles.inlineBtn}
+                      data-dos-nav-item
+                      disabled={loading}
+                      onClick={() => void fetchPosts(nextCursor, true)}
+                    >
+                      [더 보기]
+                    </button>
+                  </div>
+                ) : null}
+                {posts.length === 0 && !loading ? (
+                  <p className={styles.empty}>
+                    (빈 채널: 아직 글이 없습니다. 첫 메시지를 남겨 보세요.)
+                  </p>
+                ) : (
+                  <ul className={styles.postList}>
+                    {posts.map((post) => (
+                      <PostRow
+                        key={post.id}
+                        post={post}
+                        reported={reported.has(post.id)}
+                        reporting={reportingId === post.id}
+                        onReport={handleReport}
+                      />
+                    ))}
+                  </ul>
+                )}
+              </div>
+            </div>
           </div>
-        ) : null}
 
-        <Composer onSubmit={handleSubmit} disabled={!session} />        
-      </section>
+          <div
+            className={styles.composerPanel}
+            data-dos-col="main"
+            data-dos-composer
+          >
+            <Composer
+              onSubmit={handleSubmit}
+              disabled={!session}
+              textareaRef={composerRef}
+            />
+          </div>
 
-      
+          <p className={styles.footerNote}>
+            ※ F2 채널 · F3 위치 · F4 날씨 · F5 새로고침(피드·뉴스) · F6 입력 · F7 ID
+            · F8 테마 · F9 랜덤 · Tab 필드 · ↑↓←→ 메뉴 이동 · Enter 실행 · GPS는
+            기기 안에서만 변환
+          </p>
+        </div>
 
-      <p className={styles.footerNote}>
-        ※ 자동 폴링 없음 · F5 또는 [새로고침]으로 갱신 · GPS 좌표는 브라우저 안에서만
-        채널 코드로 변환됩니다.
-      </p>
-    </div>
+        <div className={styles.sysBar}>
+          {/* <span>
+            명령 &gt;{" "}
+            {cmdEcho ? (
+              <span className={styles.cmdEcho}>{cmdEcho} </span>
+            ) : null}
+            <span className={styles.cursor}>█</span>
+          </span> */}
+          <span className={styles.sysBarHotkeys} aria-hidden>
+            F2~F9 단축키
+          </span>
+          <span>14400bps</span>
+        </div>
+      </div>
     </>
   );
 }
