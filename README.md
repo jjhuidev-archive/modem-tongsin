@@ -23,8 +23,11 @@ npm run dev
 
 ## Supabase 연결
 
-1. `schema.sql`을 Supabase SQL Editor에서 실행
-2. `.env.example`을 참고해 `.env.local` 작성:
+자세한 순서: [`supabase/README.md`](./supabase/README.md) (공지 `notices` + 채널 메시지 `posts`).
+
+1. **API 키를 복사한 그 프로젝트**에서 `schema.sql`을 SQL Editor에 붙여 실행
+2. (선택) `supabase/seed-notice.sql`로 샘플 공지 1건
+3. `.env.example`을 참고해 `.env.local` 작성 후 `npm run dev` 재시작:
 
 ```
 NEXT_PUBLIC_SUPABASE_URL=
@@ -44,6 +47,7 @@ CRON_SECRET=
 
 | 경로 | 설명 |
 |------|------|
+| `/api/notices` | 공지 목록(GET, `?page=1`) |
 | `/api/posts` | 글 목록(GET) · 작성(POST) |
 | `/api/posts/[id]/report` | 신고 |
 | `/api/cron/cleanup` | 만료 글 삭제 (최대 500건) |

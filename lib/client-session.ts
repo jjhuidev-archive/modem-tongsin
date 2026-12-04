@@ -2,9 +2,11 @@
 
 import { isBjdongCode } from "./bjdong-code";
 import { getChannelByCode } from "./regions-gps";
+import { validateNickname } from "./validation";
 
 const SESSION_KEY = "modem_tongsin_session";
 const REPORTED_KEY = "modem_tongsin_reported";
+const LAST_NICKNAME_KEY = "modem_tongsin_last_nickname";
 
 const ADJECTIVES = [
   "졸린",
@@ -59,6 +61,28 @@ function newToken(): string {
   return `sess-${Date.now()}-${randomInt(1_000_000)}`;
 }
 
+function loadPersistedNickname(): string | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const raw = localStorage.getItem(LAST_NICKNAME_KEY);
+    if (!raw) return null;
+    const trimmed = raw.trim();
+    if (validateNickname(trimmed).ok) return trimmed;
+  } catch {
+    /* private mode / quota */
+  }
+  return null;
+}
+
+function persistLastNickname(nickname: string): void {
+  if (typeof window === "undefined") return;
+  try {
+    localStorage.setItem(LAST_NICKNAME_KEY, nickname.trim());
+  } catch {
+    /* private mode / quota */
+  }
+}
+
 export function loadOrCreateSession(regionCode: string): ClientSession {
   if (typeof window === "undefined") {
     return { token: "ssr", nickname: "익명_방문자00" };
@@ -67,7 +91,9 @@ export function loadOrCreateSession(regionCode: string): ClientSession {
   const raw = sessionStorage.getItem(SESSION_KEY);
   if (raw) {
     try {
-      return JSON.parse(raw) as ClientSession;
+      const session = JSON.parse(raw) as ClientSession;
+      persistLastNickname(session.nickname);
+      return session;
     } catch {
       /* fallthrough */
     }
@@ -75,14 +101,16 @@ export function loadOrCreateSession(regionCode: string): ClientSession {
 
   const session: ClientSession = {
     token: newToken(),
-    nickname: generateNickname(regionCode),
+    nickname: loadPersistedNickname() ?? generateNickname(regionCode),
   };
   sessionStorage.setItem(SESSION_KEY, JSON.stringify(session));
+  persistLastNickname(session.nickname);
   return session;
 }
 
 export function saveSession(session: ClientSession): void {
   sessionStorage.setItem(SESSION_KEY, JSON.stringify(session));
+  persistLastNickname(session.nickname);
 }
 
 export function updateNickname(

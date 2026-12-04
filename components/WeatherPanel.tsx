@@ -1,9 +1,12 @@
 import type { DustGrade } from "@/lib/air-quality";
+import { weatherCodeLabel } from "@/lib/weather-codes";
 import { trimNewsTitle } from "@/lib/weather-news-filter";
-import type { WeatherHeadline } from "@/lib/weather-types";
+import type { WeatherDayForecast, WeatherHeadline } from "@/lib/weather-types";
 import styles from "@/styles/retro.module.css";
 import { WeatherDotIcon } from "./WeatherDotIcon";
 import { WeatherIconGallery } from "./WeatherIconGallery";
+
+type PanelView = "today" | "weekly";
 
 type Props = {
   placeLabel: string;
@@ -14,6 +17,8 @@ type Props = {
   dustLine: string | null;
   dustGrade: DustGrade | null;
   news: WeatherHeadline[];
+  weekly: WeatherDayForecast[];
+  panelView: PanelView;
   showIconGallery: boolean;
 };
 
@@ -26,15 +31,27 @@ export function WeatherPanel({
   dustLine,
   dustGrade,
   news,
+  weekly,
+  panelView,
   showIconGallery,
 }: Props) {
   const showPanel =
-    loading || error || line || showIconGallery || news.length > 0;
+    loading ||
+    error ||
+    line ||
+    showIconGallery ||
+    news.length > 0 ||
+    weekly.length > 0 ||
+    panelView === "weekly";
+
   if (!showPanel) return null;
+
+  const showToday = panelView === "today";
+  const showWeekly = panelView === "weekly";
 
   return (
     <section className={styles.weatherPanel} aria-label="WX 스테이션 · 날씨·대기">
-      {loading && !line ? (
+      {loading && !line && showToday ? (
         <p className={styles.weatherRow}>
           <span className={styles.weatherRowKey}>…</span>
           <span className={styles.weatherRowVal}>불러오는 중</span>
@@ -48,7 +65,7 @@ export function WeatherPanel({
         </p>
       ) : null}
 
-      {line ? (
+      {showToday && line ? (
         <>
           <p className={styles.weatherRow}>
             <span className={styles.weatherRowKey}>
@@ -80,11 +97,42 @@ export function WeatherPanel({
         </>
       ) : null}
 
+      {showWeekly ? (
+        <div className={styles.weatherPanelSection}>
+          <p className={styles.weatherPanelSubhead}>
+            ── 주간 · <strong>{placeLabel}</strong> ──
+          </p>
+          {loading && weekly.length === 0 ? (
+            <p className={styles.weatherRow}>
+              <span className={styles.weatherRowKey}>…</span>
+              <span className={styles.weatherRowVal}>불러오는 중</span>
+            </p>
+          ) : null}
+          <ul className={styles.weatherWeekList}>
+            {weekly.map((day) => {
+              const summary = `${day.weekdayLabel} · ${weatherCodeLabel(day.weatherCode)} · ${day.tempMin}° / ${day.tempMax}°`;
+              return (
+                <li key={day.date} className={styles.weatherRow}>
+                  <span className={styles.weatherRowKey}>
+                    <WeatherDotIcon
+                      weatherCode={day.weatherCode}
+                      variant="inline"
+                      label={summary}
+                    />
+                  </span>
+                  <span className={styles.weatherRowVal}>{summary}</span>
+                </li>
+              );
+            })}
+          </ul>
+        </div>
+      ) : null}
+
       {showIconGallery ? (
         <WeatherIconGallery embedded />
       ) : null}
 
-      {!loading && line && news.length > 0 ? (
+      {showToday && !loading && line && news.length > 0 ? (
         <ul className={`${styles.weatherNewsList} ${styles.weatherNewsListCompact}`}>
           {news.map((item, i) => (
             <li key={`${item.url}-${i}`}>

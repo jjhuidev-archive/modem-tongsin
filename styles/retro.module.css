@@ -23,6 +23,12 @@
   flex-shrink: 0;
 }
 
+.sysBarClock {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.02em;
+}
+
 .contentPad {
   flex: 1;
   padding: 12px 20px;
@@ -402,6 +408,12 @@
   margin-bottom: 4px;
 }
 
+.feedLoadOlder {
+  margin-bottom: 8px;
+  padding-bottom: 6px;
+  border-bottom: 1px dashed color-mix(in srgb, var(--text-dim) 45%, transparent);
+}
+
 .postList {
   list-style: none;
   margin: 0;
@@ -478,6 +490,15 @@
   background: color-mix(in srgb, var(--panel-bg) 94%, #000000 6%);
   font-size: var(--font-size-base);
   line-height: var(--line-height-base);
+}
+
+.weatherWeekList {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
 }
 
 .weatherPanelHead,
@@ -907,6 +928,156 @@
   color: var(--text-dim);
 }
 
+.safetyNoticeList {
+  margin: 0 0 10px;
+  padding: 0 0 0 1.2em;
+  font-size: 13px;
+  line-height: var(--line-height-base);
+  color: var(--text-dim);
+}
+
+.modalWindowWide {
+  max-width: 520px;
+}
+
+.noticeList {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  max-height: min(52vh, 360px);
+  overflow-y: auto;
+}
+
+.noticeListItem {
+  padding: 10px 0;
+  border-bottom: 1px dashed var(--frame-border);
+}
+
+.noticeListItem:last-child {
+  border-bottom: 0;
+}
+
+.noticeListHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px 8px;
+  margin-bottom: 6px;
+}
+
+.noticePin {
+  color: var(--accent-yellow);
+}
+
+.noticeListTitle {
+  flex: 1;
+  min-width: 0;
+  font-size: 13px;
+  color: var(--accent-cyan);
+  word-break: break-word;
+}
+
+.noticeListDate {
+  flex-shrink: 0;
+  font-size: 12px;
+  color: var(--text-dim);
+}
+
+.noticeListBody {
+  margin: 0;
+  font-size: 13px;
+  line-height: var(--line-height-base);
+  color: var(--text-dim);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.noticePager {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--frame-border);
+}
+
+.noticePagerMeta {
+  font-size: 12px;
+  color: var(--text-dim);
+}
+
+.noticeModalError {
+  margin: 0;
+  font-size: 13px;
+  color: var(--accent-red, #f55);
+}
+
+.safetyNoticeList li + li {
+  margin-top: 6px;
+}
+
+.composerSafetyNote {
+  font-size: 12px;
+  color: var(--text-dim);
+  flex: 1;
+  min-width: 0;
+}
+
+.inlineLink {
+  color: var(--accent-cyan);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.inlineLink:hover {
+  color: var(--accent-yellow);
+}
+
+.legalPage {
+  max-width: 42rem;
+  margin: 0 auto;
+  padding: 24px 16px 48px;
+  font-family: var(--font-mono, monospace);
+  font-size: var(--font-size-base, 14px);
+  line-height: var(--line-height-base, 1.45);
+  color: var(--text-main);
+  background: var(--bg-deep);
+  min-height: 100vh;
+}
+
+.legalPagePath {
+  margin: 0 0 8px;
+  font-size: 12px;
+  color: var(--accent-cyan);
+}
+
+.legalPageTitle {
+  margin: 0 0 16px;
+  font-size: 1.1rem;
+  color: var(--accent-yellow);
+  font-weight: 700;
+}
+
+.legalSection {
+  margin-top: 20px;
+}
+
+.legalSection h2 {
+  margin: 0 0 8px;
+  font-size: inherit;
+  color: var(--accent-cyan);
+}
+
+.legalSection p {
+  margin: 0;
+  color: var(--text-dim);
+}
+
+.legalBack {
+  margin-top: 28px;
+}
+
 /* 터미널 테마 — 1990s phosphor CRT 시안 */
 :global(html[data-theme="terminal"]) .shell {
   background: var(--bg-deep);
@@ -959,10 +1130,14 @@
 }
 
 :global(html[data-theme="terminal"]) .idPanel,
-:global(html[data-theme="terminal"]) .weatherPanel,
 :global(html[data-theme="terminal"]) .weatherIconGallery {
   border: 1px solid var(--frame-border);
   background: var(--panel-bg);
+}
+
+:global(html[data-theme="terminal"]) .weatherPanel {
+  border: none;
+  background: transparent;
 }
 
 :global(html[data-theme="terminal"]) .panel,

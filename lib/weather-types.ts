@@ -4,6 +4,14 @@ export type WeatherHeadline = {
   publishedAt: string | null;
 };
 
+export type WeatherDayForecast = {
+  date: string;
+  weekdayLabel: string;
+  weatherCode: number;
+  tempMin: number;
+  tempMax: number;
+};
+
 export const WEATHER_NEWS_LIMIT = 3;
 
 /** Google 뉴스 RSS에 넣는 기간 제한·국내 키워드 (지역 검색은 오래된 기사가 많음) */

@@ -9,6 +9,7 @@ import {
   WEATHER_NEWS_LIMIT,
   WEATHER_NEWS_MAX_AGE_HOURS,
   WEATHER_NEWS_QUERIES,
+  type WeatherDayForecast,
   type WeatherHeadline,
 } from "./weather-types";
 
@@ -22,6 +23,7 @@ export type WeatherBundle = {
   dustGrade: DustGrade | null;
   news: WeatherHeadline[];
   weatherCode: number;
+  weekly: WeatherDayForecast[];
 };
 
 const OPEN_METEO =
@@ -79,6 +81,79 @@ export async function fetchCurrentWeather(
     humidity: c.relative_humidity_2m ?? 0,
     windKmh: (c.wind_speed_10m ?? 0) * 3.6,
   };
+}
+
+const KO_WEEKDAY = ["일", "월", "화", "수", "목", "금", "토"] as const;
+
+function seoulDateIso(now = new Date()): string {
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Seoul",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(now);
+}
+
+function formatWeekdayLabel(isoDate: string, todayIso: string): string {
+  const d = new Date(`${isoDate}T12:00:00+09:00`);
+  const w = KO_WEEKDAY[d.getDay()] ?? "?";
+  if (isoDate === todayIso) return `오늘(${w})`;
+  return w;
+}
+
+export async function fetchWeeklyForecast(
+  lat: number,
+  lng: number,
+  options?: FetchCacheMode
+): Promise<WeatherDayForecast[]> {
+  const params = new URLSearchParams({
+    latitude: String(lat),
+    longitude: String(lng),
+    daily: "weather_code,temperature_2m_max,temperature_2m_min",
+    forecast_days: "7",
+  });
+  const res = await fetch(
+    `${OPEN_METEO}&${params.toString()}`,
+    weatherFetchInit(options?.fresh)
+  );
+  if (!res.ok) throw new Error("주간 예보 조회 실패");
+  const data = (await res.json()) as {
+    daily?: {
+      time?: string[];
+      weather_code?: number[];
+      temperature_2m_max?: number[];
+      temperature_2m_min?: number[];
+    };
+  };
+  const daily = data.daily;
+  if (!daily?.time?.length) {
+    throw new Error("주간 예보 데이터 없음");
+  }
+  const todayIso = seoulDateIso();
+  const out: WeatherDayForecast[] = [];
+  for (let i = 0; i < daily.time.length; i++) {
+    const date = daily.time[i];
+    const weatherCode = daily.weather_code?.[i];
+    const tempMax = daily.temperature_2m_max?.[i];
+    const tempMin = daily.temperature_2m_min?.[i];
+    if (
+      !date ||
+      weatherCode == null ||
+      tempMax == null ||
+      tempMin == null
+    ) {
+      continue;
+    }
+    out.push({
+      date,
+      weekdayLabel: formatWeekdayLabel(date, todayIso),
+      weatherCode,
+      tempMin: Math.round(tempMin),
+      tempMax: Math.round(tempMax),
+    });
+  }
+  if (!out.length) throw new Error("주간 예보 데이터 없음");
+  return out;
 }
 
 export async function fetchCurrentAirQuality(
@@ -247,9 +322,15 @@ export async function buildWeatherBundle(input: {
   /** `/api/weather` 등 사용자 갱신 — 캐시 없이 RSS·Open-Meteo 재조회 */
   fresh?: boolean;
 }): Promise<WeatherBundle> {
-  const [current, air] = await Promise.all([
+  const [current, air, weekly] = await Promise.all([
     fetchCurrentWeather(input.lat, input.lng, { fresh: input.fresh }),
     fetchCurrentAirQuality(input.lat, input.lng, { fresh: input.fresh }),
+    fetchWeeklyForecast(input.lat, input.lng, { fresh: input.fresh }).catch(
+      (e) => {
+        console.error("weekly forecast fetch failed", e);
+        return [] as WeatherDayForecast[];
+      }
+    ),
   ]);
   const dustLine = air ? formatDustSnippet(air.pm10, air.pm25) : null;
   const dustGrade = air ? overallDustGrade(air.pm10, air.pm25) : null;
@@ -267,5 +348,6 @@ export async function buildWeatherBundle(input: {
     dustGrade,
     news,
     weatherCode: current.weatherCode,
+    weekly,
   };
 }

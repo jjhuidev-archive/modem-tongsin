@@ -9,7 +9,7 @@ import {
   searchBjdong,
   type BjdongSidoFile,
 } from "@/lib/bjdong-client";
-import { isBjdongCode } from "@/lib/bjdong-code";
+import { getBjdongLevel, isBjdongCode } from "@/lib/bjdong-code";
 import styles from "@/styles/retro.module.css";
 
 interface ChannelPickerProps {
@@ -99,6 +99,11 @@ export function ChannelPicker({
 
   const dongs =
     sidoFile?.sigungu.find((s) => s.code === sggCode)?.dongs ?? [];
+
+  const dongSelectValue =
+    isBjdongCode(value) && getBjdongLevel(value) === "eupmyeondong"
+      ? value
+      : sggCode || "";
 
   const showCascade =
     value !== PLAZA_REGION_CODE ||
@@ -213,7 +218,7 @@ export function ChannelPicker({
                   if (c) commitFromCascade(c);
                 }}
               >
-                <option value="">시·군·구 선택</option>
+                <option value="">시·군·구 전체</option>
                 {sidoFile.sigungu.map((s) => (
                   <option key={s.code} value={s.code}>
                     {s.name}
@@ -224,16 +229,16 @@ export function ChannelPicker({
               <select
                 className={`${styles.select} ${styles.channelSearch}`}
                 data-dos-nav-item
-                value={
-                  isBjdongCode(value) && value.slice(5, 8) !== "000"
-                    ? value
-                    : ""
-                }
+                disabled={!sggCode}
+                value={dongSelectValue}
                 onChange={(e) => {
-                  if (e.target.value) commitFromCascade(e.target.value);
+                  const c = e.target.value;
+                  if (c) commitFromCascade(c);
                 }}
               >
-                <option value="">읍·면·동 선택</option>
+                <option value={sggCode || ""} disabled={!sggCode}>
+                  읍·면·동 전체
+                </option>
                 {dongs.map((d) => (
                   <option key={d.code} value={d.code}>
                     {d.name}

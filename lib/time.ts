@@ -1,6 +1,24 @@
 const MIN = 60_000;
 const HOUR = 60 * MIN;
 
+type KstClockOptions = {
+  showSeconds?: boolean;
+};
+
+/** Asia/Seoul 24h clock */
+export function formatKstClock(
+  now = new Date(),
+  { showSeconds = true }: KstClockOptions = {}
+): string {
+  return new Intl.DateTimeFormat("ko-KR", {
+    timeZone: "Asia/Seoul",
+    hour: "2-digit",
+    minute: "2-digit",
+    ...(showSeconds ? { second: "2-digit" as const } : {}),
+    hour12: false,
+  }).format(now);
+}
+
 export function formatRelativeTime(iso: string, now = Date.now()): string {
   const then = new Date(iso).getTime();
   const diff = Math.max(0, now - then);

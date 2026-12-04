@@ -41,6 +41,7 @@ export type BjdongSidoFile = {
 
 let indexPromise: Promise<BjdongIndex> | null = null;
 let searchPromise: Promise<SearchRow[]> | null = null;
+let sigunguSearchPromise: Promise<SearchRow[]> | null = null;
 let legacyGpsPromise: Promise<Record<string, string>> | null = null;
 const sidoCache = new Map<string, BjdongSidoFile>();
 const labelCache = new Map<string, string>();
@@ -63,6 +64,15 @@ async function loadSearchIndex(): Promise<SearchRow[]> {
     });
   }
   return searchPromise;
+}
+
+async function loadSigunguSearchIndex(): Promise<SearchRow[]> {
+  if (!sigunguSearchPromise) {
+    sigunguSearchPromise = fetch("/data/bjdong/sigungu-search-index.json")
+      .then((r) => (r.ok ? r.json() : []) as Promise<SearchRow[]>)
+      .catch(() => [] as SearchRow[]);
+  }
+  return sigunguSearchPromise;
 }
 
 async function loadLegacyGpsMap(): Promise<Record<string, string>> {
@@ -110,7 +120,9 @@ export async function getRegionLabel(code: string): Promise<string> {
       return label;
     }
     if (getBjdongLevel(code) === "sigungu") {
-      const label = await findSigunguFullName(code);
+      const sggRows = await loadSigunguSearchIndex();
+      const sggHit = sggRows.find((r) => r[0] === code);
+      const label = sggHit?.[2] ?? (await findSigunguFullName(code));
       labelCache.set(code, label);
       return label;
     }
@@ -149,18 +161,33 @@ export async function searchBjdong(
   const q = query.trim().toLowerCase();
   if (q.length < 1) return [];
 
-  const rows = await loadSearchIndex();
+  const [rows, sggRows] = await Promise.all([
+    loadSearchIndex(),
+    loadSigunguSearchIndex(),
+  ]);
   const out: { code: string; shortLabel: string; label: string }[] = [];
+  const seen = new Set<string>();
 
-  for (const [code, shortLabel, label] of rows) {
+  const tryRow = (code: string, shortLabel: string, label: string) => {
+    if (seen.has(code)) return;
     if (
-      shortLabel.toLowerCase().includes(q) ||
-      label.toLowerCase().includes(q) ||
-      code.includes(q)
+      !shortLabel.toLowerCase().includes(q) &&
+      !label.toLowerCase().includes(q) &&
+      !code.includes(q)
     ) {
-      out.push({ code, shortLabel, label });
-      if (out.length >= limit) break;
+      return;
     }
+    seen.add(code);
+    out.push({ code, shortLabel, label });
+  };
+
+  for (const [code, shortLabel, label] of sggRows) {
+    tryRow(code, shortLabel, label);
+    if (out.length >= limit) return out;
+  }
+  for (const [code, shortLabel, label] of rows) {
+    tryRow(code, shortLabel, label);
+    if (out.length >= limit) break;
   }
   return out;
 }

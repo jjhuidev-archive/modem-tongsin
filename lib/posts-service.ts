@@ -1,16 +1,15 @@
 import { hashSessionToken } from "./hash";
-import { getOperatorReply, OPERATOR_NICK } from "./operator-reply";
 import {
   mockCleanupExpired,
   mockCreatePost,
   mockListPosts,
   mockReportPost,
 } from "./mock-db";
+import { getOperatorReply, OPERATOR_NICK } from "./operator-reply";
+import { POST_LIST_PAGE_SIZE as PAGE_SIZE } from "./post-list";
 import { getSupabaseServer, isSupabaseConfigured } from "./supabase-server";
 import type { Post, PostListResponse } from "./types";
 import type { SupabaseClient } from "@supabase/supabase-js";
-
-const PAGE_SIZE = 25;
 const COOLDOWN_MS = 5_000;
 const REPORT_HIDE_THRESHOLD = 5;
 const OPERATOR_SESSION_HASH = hashSessionToken("modem-tongsin:operator-bot");
@@ -48,7 +47,7 @@ async function maybeInsertOperatorReply(
   });
 
   if (error) {
-    console.error("OPERATOR reply insert failed:", error.message);
+    console.error("동네지기 reply insert failed:", error.message);
   }
 }
 

@@ -1,12 +1,12 @@
 import { randomUUID } from "crypto";
 import { hashSessionToken } from "./hash";
 import { getOperatorReply, OPERATOR_NICK } from "./operator-reply";
+import { POST_LIST_PAGE_SIZE as PAGE_SIZE } from "./post-list";
 import { POST_TTL_HOURS } from "./post-ttl";
 import { SYSTEM_NICK } from "./system-constants";
 import type { Post, PostListResponse } from "./types";
 
 const COOLDOWN_MS = 5_000;
-const PAGE_SIZE = 25;
 const REPORT_HIDE_THRESHOLD = 5;
 const OPERATOR_SESSION_HASH = hashSessionToken("modem-tongsin:operator-bot");
 const SYSTEM_SESSION_HASH = hashSessionToken("modem-tongsin:system-broadcast");

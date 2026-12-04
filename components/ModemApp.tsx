@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { Composer } from "./Composer";
 import { PostRow } from "./PostRow";
@@ -15,24 +16,37 @@ import {
 import { validateNickname } from "@/lib/validation";
 import { ChannelPicker, useRegionLabel } from "./ChannelPicker";
 import { RandomNicknameModal } from "./RandomNicknameModal";
-import { useRetroModal } from "./RetroModal";
-import { mapLegacyGpsToBjdong } from "@/lib/bjdong-client";
+import { SafetyNoticeModal } from "./SafetyNoticeModal";
 import {
-  DEFAULT_REGION_CODE,
-  resolveRegionFromCoords,
-} from "@/lib/regions-gps";
+  acknowledgePrivacyNotice,
+  hasAcknowledgedPrivacyNotice,
+} from "@/lib/privacy-notice-client";
+import { useRetroModal } from "./RetroModal";
+import { resolveBjdongFromCoords } from "@/lib/bjdong-gps-client";
+import {
+  acquireDevicePosition,
+  formatLocationAccuracyHint,
+} from "@/lib/geolocation-client";
+import { DEFAULT_REGION_CODE } from "@/lib/regions-gps";
+import { POST_LIST_PAGE_SIZE } from "@/lib/post-list";
 import type { Post } from "@/lib/types";
 import type { DustGrade } from "@/lib/air-quality";
-import type { WeatherHeadline } from "@/lib/weather-types";
+import type { WeatherDayForecast, WeatherHeadline } from "@/lib/weather-types";
+import { SysClock } from "./SysClock";
+import { NoticesListModal } from "./NoticesListModal";
 import { WeatherPanel } from "./WeatherPanel";
 import {
   focusAndSelect,
   focusTextareaAtCaret,
   handleDosArrowKey,
 } from "@/lib/dos-keyboard";
+import {
+  loadPersistedTheme,
+  persistTheme,
+  toggleThemeMode,
+  type ThemeMode,
+} from "@/lib/client-theme";
 import styles from "@/styles/retro.module.css";
-
-type ThemeMode = "classic" | "terminal";
 
 function sortPostsChronologically(posts: Post[]): Post[] {
   return [...posts].sort(
@@ -58,6 +72,8 @@ export function ModemApp({ useMock }: { useMock: boolean }) {
   const [nicknameError, setNicknameError] = useState<string | null>(null);
   const [idEditing, setIdEditing] = useState(false);
   const [randomModalOpen, setRandomModalOpen] = useState(false);
+  const [safetyNoticeOpen, setSafetyNoticeOpen] = useState(false);
+  const [noticesListOpen, setNoticesListOpen] = useState(false);
   const [weatherLine, setWeatherLine] = useState<string | null>(null);
   const [weatherCode, setWeatherCode] = useState<number | null>(null);
   const [weatherDustLine, setWeatherDustLine] = useState<string | null>(null);
@@ -66,16 +82,26 @@ export function ModemApp({ useMock }: { useMock: boolean }) {
   );
   const [weatherPlace, setWeatherPlace] = useState<string | null>(null);
   const [weatherNews, setWeatherNews] = useState<WeatherHeadline[]>([]);
+  const [weatherWeekly, setWeatherWeekly] = useState<WeatherDayForecast[]>([]);
   const [weatherLoading, setWeatherLoading] = useState(false);
   const [weatherError, setWeatherError] = useState<string | null>(null);
   const [weatherCoords, setWeatherCoords] = useState<{
     lat: number;
     lng: number;
   } | null>(null);
+  const [weatherPanelView, setWeatherPanelView] = useState<"today" | "weekly">(
+    "today"
+  );
   const idInputRef = useRef<HTMLInputElement>(null);
   const channelSearchRef = useRef<HTMLInputElement>(null);
   const composerRef = useRef<HTMLTextAreaElement>(null);
+  const feedScrollRef = useRef<HTMLDivElement>(null);
+  const olderPostsScrollRestore = useRef<{
+    scrollHeight: number;
+    scrollTop: number;
+  } | null>(null);
   const weatherFetchSeq = useRef(0);
+  const skipThemePersist = useRef(true);
   const cmdEchoTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [cmdEcho, setCmdEcho] = useState<string | null>(null);
   const [channelSidebarOpen, setChannelSidebarOpen] = useState(false);
@@ -106,16 +132,53 @@ export function ModemApp({ useMock }: { useMock: boolean }) {
   }, [idEditing]);
 
   useEffect(() => {
-    if (retroModalOpen || randomModalOpen || idEditing || !session) return;
+    if (
+      retroModalOpen ||
+      randomModalOpen ||
+      safetyNoticeOpen ||
+      noticesListOpen ||
+      idEditing ||
+      !session
+    )
+      return;
     const id = requestAnimationFrame(() => {
       focusTextareaAtCaret(composerRef.current);
     });
     return () => cancelAnimationFrame(id);
-  }, [session, retroModalOpen, randomModalOpen, idEditing]);
+  }, [
+    session,
+    retroModalOpen,
+    randomModalOpen,
+    safetyNoticeOpen,
+    noticesListOpen,
+    idEditing,
+  ]);
+
+  useEffect(() => {
+    setTheme(loadPersistedTheme());
+  }, []);
+
+  useEffect(() => {
+    if (!hasAcknowledgedPrivacyNotice()) setSafetyNoticeOpen(true);
+  }, []);
+
+  const dismissSafetyNotice = useCallback(() => {
+    acknowledgePrivacyNotice();
+    setSafetyNoticeOpen(false);
+  }, []);
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
+    if (skipThemePersist.current) {
+      skipThemePersist.current = false;
+      return;
+    }
+    persistTheme(theme);
   }, [theme]);
+
+  const toggleTheme = useCallback(() => {
+    setTheme((t) => toggleThemeMode(t));
+  }, []);
 
   useEffect(() => {
     const s = loadOrCreateSession(regionCode);
@@ -140,6 +203,7 @@ export function ModemApp({ useMock }: { useMock: boolean }) {
         setPosts((prev) => (append ? [...batch, ...prev] : batch));
         setNextCursor(data.nextCursor ?? null);
       } catch (e) {
+        if (append) olderPostsScrollRestore.current = null;
         console.error(e);
       } finally {
         setLoading(false);
@@ -151,6 +215,30 @@ export function ModemApp({ useMock }: { useMock: boolean }) {
   useEffect(() => {
     void fetchPosts();
   }, [fetchPosts]);
+
+  useEffect(() => {
+    const snap = olderPostsScrollRestore.current;
+    if (!snap) return;
+    olderPostsScrollRestore.current = null;
+    const el = feedScrollRef.current;
+    if (!el) return;
+    const id = requestAnimationFrame(() => {
+      el.scrollTop = snap.scrollTop + (el.scrollHeight - snap.scrollHeight);
+    });
+    return () => cancelAnimationFrame(id);
+  }, [posts]);
+
+  const loadOlderPosts = useCallback(() => {
+    if (!nextCursor || loading) return;
+    const el = feedScrollRef.current;
+    if (el) {
+      olderPostsScrollRestore.current = {
+        scrollHeight: el.scrollHeight,
+        scrollTop: el.scrollTop,
+      };
+    }
+    void fetchPosts(nextCursor, true);
+  }, [fetchPosts, loading, nextCursor]);
 
   useEffect(() => {
     return () => {
@@ -293,6 +381,7 @@ export function ModemApp({ useMock }: { useMock: boolean }) {
         weatherCode?: number;
         dustLine?: string | null;
         dustGrade?: DustGrade | null;
+        weekly?: WeatherDayForecast[];
         error?: string;
       };
       if (seq !== weatherFetchSeq.current) return;
@@ -305,6 +394,7 @@ export function ModemApp({ useMock }: { useMock: boolean }) {
       setWeatherDustGrade(data.dustGrade ?? null);
       setWeatherPlace(data.place ?? null);
       setWeatherNews(data.news ?? []);
+      setWeatherWeekly(data.weekly ?? []);
     } catch (e) {
       if (seq !== weatherFetchSeq.current) return;
       setWeatherLine(null);
@@ -313,6 +403,7 @@ export function ModemApp({ useMock }: { useMock: boolean }) {
       setWeatherDustGrade(null);
       setWeatherPlace(null);
       setWeatherNews([]);
+      setWeatherWeekly([]);
       setWeatherError(e instanceof Error ? e.message : "날씨 조회 실패");
     } finally {
       if (seq === weatherFetchSeq.current) {
@@ -320,6 +411,10 @@ export function ModemApp({ useMock }: { useMock: boolean }) {
       }
     }
   }, [regionCode, weatherCoords]);
+
+  const toggleWeatherPanelView = useCallback(() => {
+    setWeatherPanelView((v) => (v === "today" ? "weekly" : "today"));
+  }, []);
 
   /** 접속·채널 변경은 useEffect, 수동 주기는 F5 새로고침(피드+날씨·뉴스) */
   const refreshPage = useCallback(() => {
@@ -343,50 +438,49 @@ export function ModemApp({ useMock }: { useMock: boolean }) {
       if (geoLoading) return;
 
       setGeoLoading(true);
-      setGeoHint("위치 확인 중… (좌표는 이 기기 안에서만 사용됩니다)");
+      setGeoHint(
+        fresh
+          ? "GPS 고정밀 위치 확인 중… (실외·창가에서 더 정확합니다)"
+          : "위치 확인 중… (좌표는 이 기기 안에서만 사용됩니다)"
+      );
 
-      navigator.geolocation.getCurrentPosition(
-        async (pos) => {
-          try {
-            const legacy = resolveRegionFromCoords(
-              pos.coords.latitude,
-              pos.coords.longitude
-            );
-            const code = await mapLegacyGpsToBjdong(legacy);
-            setWeatherCoords({
-              lat: pos.coords.latitude,
-              lng: pos.coords.longitude,
-            });
-            onChannelChange(code, true);
+      void (async () => {
+        try {
+          const pos = await acquireDevicePosition(fresh);
+          const code = await resolveBjdongFromCoords(
+            pos.latitude,
+            pos.longitude
+          );
+          setWeatherCoords({ lat: pos.latitude, lng: pos.longitude });
+          onChannelChange(code, true);
+          if (!/^\d{10}$/.test(code)) {
             setGeoHint(
-              /^\d{10}$/.test(code)
-                ? null
-                : "가까운 시·군·구를 찾지 못했습니다. 법정동 검색으로 채널을 선택하세요."
+              "가까운 시·군·구를 찾지 못했습니다. 법정동 검색으로 채널을 선택하세요."
             );
-          } finally {
-            setGeoLoading(false);
+            return;
           }
-        },
-        (err) => {
-          setGeoLoading(false);
-          if (err.code === err.PERMISSION_DENIED) {
+          setGeoHint(formatLocationAccuracyHint(pos.accuracyM));
+        } catch (e) {
+          const err = e as GeolocationPositionError & { message?: string };
+          if (err.code === 1) {
             setGeoHint(
               "위치 권한 없음 — 법정동 검색 또는 [내 위치 조회]로 다시 시도하세요."
             );
             return;
           }
-          if (err.code === err.TIMEOUT) {
+          if (err.code === 3 || err.message === "timeout") {
             setGeoHint("위치 조회 시간이 초과되었습니다. 다시 시도해 주세요.");
             return;
           }
+          if (err.message === "unsupported") {
+            setGeoHint("이 브라우저는 위치 조회를 지원하지 않습니다.");
+            return;
+          }
           setGeoHint("위치를 가져오지 못했습니다. 채널을 직접 선택해 주세요.");
-        },
-        {
-          enableHighAccuracy: false,
-          timeout: fresh ? 12_000 : 8_000,
-          maximumAge: fresh ? 0 : 300_000,
+        } finally {
+          setGeoLoading(false);
         }
-      );
+      })();
     },
     [geoLoading, onChannelChange]
   );
@@ -403,7 +497,13 @@ export function ModemApp({ useMock }: { useMock: boolean }) {
   }, []);
 
   useEffect(() => {
-    if (retroModalOpen || randomModalOpen) return;
+    if (
+      retroModalOpen ||
+      randomModalOpen ||
+      safetyNoticeOpen ||
+      noticesListOpen
+    )
+      return;
 
     function onKeyDown(e: KeyboardEvent) {
       if (e.repeat) return;
@@ -425,8 +525,8 @@ export function ModemApp({ useMock }: { useMock: boolean }) {
           return;
         case "F4":
           e.preventDefault();
-          void fetchWeather();
-          flashCmd("날씨 갱신");
+          toggleWeatherPanelView();
+          flashCmd(weatherPanelView === "today" ? "주간 예보" : "오늘 날씨");
           return;
         case "F5":
           e.preventDefault();
@@ -451,7 +551,7 @@ export function ModemApp({ useMock }: { useMock: boolean }) {
         }
         case "F8":
           e.preventDefault();
-          setTheme((t) => (t === "classic" ? "terminal" : "classic"));
+          toggleTheme();
           flashCmd("테마 전환");
           return;
         case "F9":
@@ -469,12 +569,16 @@ export function ModemApp({ useMock }: { useMock: boolean }) {
   }, [
     retroModalOpen,
     randomModalOpen,
+    safetyNoticeOpen,
+    noticesListOpen,
     refreshPage,
-    fetchWeather,
+    toggleWeatherPanelView,
+    weatherPanelView,
     handleLocateMe,
     flashCmd,
     session,
     idEditing,
+    toggleTheme,
   ]);
 
   return (
@@ -486,12 +590,18 @@ export function ModemApp({ useMock }: { useMock: boolean }) {
         onClose={() => setRandomModalOpen(false)}
         onApply={applyRandomNickname}
       />
+      <SafetyNoticeModal
+        open={safetyNoticeOpen}
+        onAcknowledge={dismissSafetyNotice}
+      />
+      <NoticesListModal
+        open={noticesListOpen}
+        onClose={() => setNoticesListOpen(false)}
+      />
       <div className={styles.shell}>
         <div className={styles.sysBar}>
           <span>MODEM-TONGSIN.EXE</span>
-          <span>
-            CH = <strong>{channelLabel}</strong>
-          </span>
+          <SysClock className={styles.sysBarClock} />
         </div>
 
         <div className={styles.contentPad}>
@@ -570,20 +680,30 @@ export function ModemApp({ useMock }: { useMock: boolean }) {
                   type="button"
                   className={styles.inlineBtn}
                   data-dos-nav-item
-                  onClick={() => void fetchWeather()}
-                  disabled={weatherLoading}
+                  onClick={toggleWeatherPanelView}
+                  aria-pressed={weatherPanelView === "weekly"}
                 >
-                  {weatherLoading ? "[날씨 갱신중…]" : "[날씨(F4)]"}
+                  {weatherPanelView === "today"
+                    ? "[주간(F4)]"
+                    : "[오늘(F4)]"}
                 </button>
                 <button
                   type="button"
                   className={styles.inlineBtn}
                   data-dos-nav-item
-                  onClick={() =>
-                    setTheme((t) => (t === "classic" ? "terminal" : "classic"))
-                  }
+                  onClick={toggleTheme}
                 >
                   [테마(F8):{theme === "classic" ? "클래식" : "터미널"}]
+                </button>
+                <button
+                  type="button"
+                  className={styles.inlineBtn}
+                  data-dos-nav-item
+                  onClick={() => setNoticesListOpen(true)}
+                  aria-expanded={noticesListOpen}
+                  aria-haspopup="dialog"
+                >
+                  [공지사항]
                 </button>
               </div>
 
@@ -596,6 +716,8 @@ export function ModemApp({ useMock }: { useMock: boolean }) {
                 dustLine={weatherDustLine}
                 dustGrade={weatherDustGrade}
                 news={weatherNews}
+                weekly={weatherWeekly}
+                panelView={weatherPanelView}
                 showIconGallery={showWeatherIconGallery}
               />
               {geoHint ? (
@@ -674,19 +796,23 @@ export function ModemApp({ useMock }: { useMock: boolean }) {
               </section>
 
               <div className={styles.feedHeader}>
-                ── {channelLabel} 피드 ({posts.length}건 표시) ──
+                ── {channelLabel} 피드 ({posts.length}건 표시
+                {nextCursor ? " · 이전 글 더 있음" : ""}) ──
               </div>
-              <div className={styles.feedScroll}>
+              <div className={styles.feedScroll} ref={feedScrollRef}>
                 {nextCursor ? (
-                  <div style={{ marginBottom: 8 }} data-dos-row>
+                  <div className={styles.feedLoadOlder} data-dos-row>
                     <button
                       type="button"
                       className={styles.inlineBtn}
                       data-dos-nav-item
                       disabled={loading}
-                      onClick={() => void fetchPosts(nextCursor, true)}
+                      onClick={loadOlderPosts}
+                      aria-busy={loading}
                     >
-                      [더 보기]
+                      {loading
+                        ? "[이전 글 불러오는 중…]"
+                        : `[이전 글 더 보기 (최대 ${POST_LIST_PAGE_SIZE}건)]`}
                     </button>
                   </div>
                 ) : null}
@@ -724,9 +850,13 @@ export function ModemApp({ useMock }: { useMock: boolean }) {
           </div>
 
           <p className={styles.footerNote}>
-            ※ F2 채널 · F3 위치 · F4 날씨 · F5 새로고침(피드·뉴스) · F6 입력 · F7 ID
+            ※ F2 채널 · F3 위치 · F4 주간/오늘 · F5 새로고침(피드·날씨·뉴스) · F6 입력 ·
+            F7 ID
             · F8 테마 · F9 랜덤 · Tab 필드 · ↑↓←→ 메뉴 이동 · Enter 실행 · GPS는
-            기기 안에서만 변환
+            기기 안에서만 변환 · 동네지기는 `/봇` 명령 시만 (예: /봇 명언·속담) ·{" "}
+            <Link href="/privacy" className={styles.inlineLink}>
+              [이용·개인정보 안내]
+            </Link>
           </p>
         </div>
 

@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createPost, listPosts } from "@/lib/posts-service";
 import { POST_TTL_HOURS } from "@/lib/post-ttl";
+import { formatSupabaseClientError } from "@/lib/supabase-error";
 import { validateNickname, validatePostBody } from "@/lib/validation";
 
 export async function GET(request: NextRequest) {
@@ -18,8 +19,11 @@ export async function GET(request: NextRequest) {
     const result = await listPosts(regionCode, cursor);
     return NextResponse.json(result);
   } catch (e) {
-    const message = e instanceof Error ? e.message : "조회 실패";
-    return NextResponse.json({ error: message }, { status: 500 });
+    const raw = e instanceof Error ? e.message : "조회 실패";
+    return NextResponse.json(
+      { error: formatSupabaseClientError(raw) },
+      { status: 500 }
+    );
   }
 }
 
@@ -62,7 +66,10 @@ export async function POST(request: NextRequest) {
   });
 
   if (result.error) {
-    return NextResponse.json({ error: result.error }, { status: result.status });
+    return NextResponse.json(
+      { error: formatSupabaseClientError(result.error) },
+      { status: result.status }
+    );
   }
 
   return NextResponse.json({ post: result.post }, { status: result.status });

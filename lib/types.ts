@@ -14,6 +14,22 @@ export interface PostListResponse {
   nextCursor: string | null;
 }
 
+export interface Notice {
+  id: string;
+  title: string;
+  body: string;
+  pinned: boolean;
+  created_at: string;
+}
+
+export interface NoticeListResponse {
+  notices: Notice[];
+  page: number;
+  pageSize: number;
+  totalCount: number;
+  totalPages: number;
+}
+
 export interface ChannelDefinition {
   region_code: string;
   label: string;

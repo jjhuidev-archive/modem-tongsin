@@ -9,8 +9,18 @@ import {
 } from "react";
 import { POST_TTL_HOURS } from "@/lib/post-ttl";
 import { useDosBlockCaret } from "@/lib/use-dos-block-caret";
+import { focusTextareaAtCaret } from "@/lib/dos-keyboard";
 import { validatePostBody } from "@/lib/validation";
 import styles from "@/styles/retro.module.css";
+
+function keepComposerFocus(el: HTMLTextAreaElement | null) {
+  if (!el) return;
+  const focus = () => focusTextareaAtCaret(el);
+  requestAnimationFrame(() => {
+    focus();
+    window.setTimeout(focus, 0);
+  });
+}
 
 interface ComposerProps {
   onSubmit: (body: string) => Promise<string | null>;
@@ -57,11 +67,13 @@ export function Composer({ onSubmit, disabled, textareaRef }: ComposerProps) {
     setError(null);
     const err = await onSubmit(body);
     setSending(false);
+    keepComposerFocus(localTextareaRef.current);
     if (err) {
       setError(err);
       return;
     }
     setBody("");
+    keepComposerFocus(localTextareaRef.current);
   }
 
   function onKeyDown(e: KeyboardEvent<HTMLTextAreaElement>) {
@@ -110,7 +122,8 @@ export function Composer({ onSubmit, disabled, textareaRef }: ComposerProps) {
                 ? undefined
                 : "메시지 입력 (최대 250자)  F6"
             }
-            disabled={disabled || sending}
+            disabled={disabled}
+            readOnly={sending}
             maxLength={280}
             rows={1}
             aria-label="게시글 입력"
@@ -134,12 +147,16 @@ export function Composer({ onSubmit, disabled, textareaRef }: ComposerProps) {
         </span>
       </div>
       <div className={styles.composerMeta} data-dos-row>
+        <span className={styles.composerSafetyNote}>
+          개인정보·상세주소·GPS 좌표 금지
+        </span>
         <span className={styles.ttlNote}>만료 {POST_TTL_HOURS}시간 후</span>
         <span className={counterClass}>{len}/250</span>
         <button
           type="button"
           className={styles.inlineBtn}
           data-dos-nav-item
+          onMouseDown={(e) => e.preventDefault()}
           onClick={() => void handleSubmit()}
           disabled={disabled || sending}
         >

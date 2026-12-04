@@ -2,6 +2,7 @@ import {
   getModerationViolation,
   moderationMessage,
 } from "./content-moderation";
+import { getPiiViolation, piiMessage } from "./pii-guard";
 
 const URL_PATTERN = /(?:https?:\/\/|www\.)\S+/i;
 const PHONE_PATTERN =
@@ -36,6 +37,10 @@ export function validateNickname(nickname: string): ValidationResult {
   if (URL_PATTERN.test(trimmed) || PHONE_PATTERN.test(trimmed)) {
     return { ok: false, message: "닉네임에 허용되지 않는 형식이 포함되어 있습니다." };
   }
+  const pii = getPiiViolation(trimmed);
+  if (pii) {
+    return { ok: false, message: piiMessage(pii) };
+  }
   return checkModeration(trimmed, true);
 }
 
@@ -59,6 +64,11 @@ export function validatePostBody(body: string): ValidationResult {
       ok: false,
       message: "전화번호 형식의 내용은 등록할 수 없습니다.",
     };
+  }
+
+  const pii = getPiiViolation(trimmed);
+  if (pii) {
+    return { ok: false, message: piiMessage(pii) };
   }
 
   return checkModeration(trimmed, false);
