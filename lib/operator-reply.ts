@@ -75,7 +75,7 @@ const DEFAULT_REPLY = [
   "…(잡음)… `/봇` 명령으로 다시 한 번만요.",
 ];
 
-const BOT_INVOCATION = /^\/봇\s*(.*)$/s;
+const BOT_INVOCATION = /^\/봇\s*([\s\S]*)$/;
 
 export const OPERATOR_NICK = "동네지기";
 
