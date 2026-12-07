@@ -131,7 +131,7 @@ export function getOperatorReply(raw: string): string | null {
     return (
       "[도움말] `/봇 안녕` | `/봇 날씨` | `/봇 몇시` | `/봇 회선` | `/봇 명언` | `/봇 속담` | `/봇 도움말`\n" +
       "※ 명언·속담·고사성어·위로 등 한 줄도 `/봇 명언` 으로 나옵니다.\n" +
-      "※ 일반 채팅에는 봇이 끼어들지 않습니다. 자동 날씨는 SYSTEM 공지입니다."
+      "※ 일반 채팅에는 봇이 끼어들지 않습니다."
     );
   }
   if (QUOTE.test(payload)) return pickWisdom(payload);
@@ -142,7 +142,7 @@ export function getOperatorReply(raw: string): string | null {
     return "협상 속도 14400 bps · V.32bis · CRC OK. (화면 하단 표시 참고)";
   }
   if (WEATHER.test(payload)) {
-    return "날씨 요약은 WX 패널 · F4 주간/오늘 · F5 갱신. 채널 SYSTEM 공지도 참고하세요.";
+    return "날씨 요약은 WX 패널 · F4 주간/오늘 · F5 갱신으로 보시면 됩니다.";
   }
   if (FAREWELL.test(payload)) {
     return "ㅂㅇ. 회선은 유지됩니다.";

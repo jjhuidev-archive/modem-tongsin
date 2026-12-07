@@ -3,13 +3,11 @@ import { hashSessionToken } from "./hash";
 import { getOperatorReply, OPERATOR_NICK } from "./operator-reply";
 import { POST_LIST_PAGE_SIZE as PAGE_SIZE } from "./post-list";
 import { POST_TTL_HOURS } from "./post-ttl";
-import { SYSTEM_NICK } from "./system-constants";
 import type { Post, PostListResponse } from "./types";
 
 const COOLDOWN_MS = 5_000;
 const REPORT_HIDE_THRESHOLD = 5;
 const OPERATOR_SESSION_HASH = hashSessionToken("modem-tongsin:operator-bot");
-const SYSTEM_SESSION_HASH = hashSessionToken("modem-tongsin:system-broadcast");
 
 type MockReportKey = string;
 
@@ -215,33 +213,6 @@ export async function mockReportPost(
   }
 
   return { status: 200, ok: true };
-}
-
-export function mockBroadcastSystemPosts(
-  regionCodes: string[],
-  body: string
-): number {
-  const state = getState();
-  const now = Date.now();
-  const expiresAt = new Date(
-    now + POST_TTL_HOURS * 60 * 60 * 1000
-  ).toISOString();
-  const createdAt = new Date(now).toISOString();
-
-  for (const region_code of regionCodes) {
-    state.posts.unshift({
-      id: randomUUID(),
-      region_code,
-      author_nickname: SYSTEM_NICK,
-      body,
-      expires_at: expiresAt,
-      report_count: 0,
-      is_hidden: false,
-      created_at: createdAt,
-      session_hash: SYSTEM_SESSION_HASH,
-    });
-  }
-  return regionCodes.length;
 }
 
 export async function mockCleanupExpired(
