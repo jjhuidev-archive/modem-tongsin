@@ -251,31 +251,42 @@ export async function reportPost(
   return { status: 200, ok: true };
 }
 
-export async function cleanupExpiredPosts(
-  limit = 500
-): Promise<{ deleted: number }> {
+/** 만료 글 DB 삭제 — 크론용 (배치 반복, 실행당 상한) */
+const CLEANUP_BATCH_SIZE = 500;
+const CLEANUP_MAX_BATCHES = 40;
+
+export async function cleanupExpiredPosts(): Promise<{ deleted: number }> {
   if (useMockDb()) {
-    return mockCleanupExpired(limit);
+    return mockCleanupExpired(CLEANUP_BATCH_SIZE);
   }
 
   const supabase = getSupabaseServer();
-  if (!supabase) return mockCleanupExpired(limit);
+  if (!supabase) return mockCleanupExpired(CLEANUP_BATCH_SIZE);
 
-  const { data: rows, error: selectError } = await supabase
-    .from("posts")
-    .select("id")
-    .lte("expires_at", new Date().toISOString())
-    .limit(limit);
+  const nowIso = new Date().toISOString();
+  let deleted = 0;
 
-  if (selectError) throw new Error(selectError.message);
-  if (!rows?.length) return { deleted: 0 };
+  for (let batch = 0; batch < CLEANUP_MAX_BATCHES; batch++) {
+    const { data: rows, error: selectError } = await supabase
+      .from("posts")
+      .select("id")
+      .lte("expires_at", nowIso)
+      .order("expires_at", { ascending: true })
+      .limit(CLEANUP_BATCH_SIZE);
 
-  const ids = rows.map((r) => r.id as string);
-  const { error: deleteError } = await supabase
-    .from("posts")
-    .delete()
-    .in("id", ids);
+    if (selectError) throw new Error(selectError.message);
+    if (!rows?.length) break;
 
-  if (deleteError) throw new Error(deleteError.message);
-  return { deleted: ids.length };
+    const ids = rows.map((r) => r.id as string);
+    const { error: deleteError } = await supabase
+      .from("posts")
+      .delete()
+      .in("id", ids);
+
+    if (deleteError) throw new Error(deleteError.message);
+    deleted += ids.length;
+    if (ids.length < CLEANUP_BATCH_SIZE) break;
+  }
+
+  return { deleted };
 }

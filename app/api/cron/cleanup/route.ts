@@ -12,7 +12,7 @@ export async function GET(request: NextRequest) {
   }
 
   try {
-    const { deleted } = await cleanupExpiredPosts(500);
+    const { deleted } = await cleanupExpiredPosts();
     return NextResponse.json({ ok: true, deleted });
   } catch (e) {
     const message = e instanceof Error ? e.message : "cleanup failed";

@@ -39,8 +39,9 @@ CRON_SECRET=
 ## Vercel 배포
 
 - `vercel.json` Cron
-  - `0 0 * * *` → `GET /api/cron/cleanup` (00:00 UTC)
-- Vercel 환경변수에 `CRON_SECRET` 설정 후, Cron 요청 시 `Authorization: Bearer <CRON_SECRET>` 또는 `x-cron-secret` 헤더 사용
+  - `0 0 * * *` → `GET /api/cron/cleanup` (00:00 UTC ≈ 09:00 KST, **하루 1회**)
+- 게시글 **12시간 TTL**은 API·화면에서만 만료(`expires_at` 이전만 노출). DB 행은 위 크론이 지울 때까지 남을 수 있음.
+- Vercel 환경변수에 `CRON_SECRET` 설정 후, Cron 요청 시 `Authorization: Bearer <CRON_SECRET>` 또는 `x-cron-secret` 헤더 사용 (Vercel Cron은 `CRON_SECRET` 있으면 Bearer를 자동 첨부)
 
 ## 주요 경로
 
@@ -49,4 +50,4 @@ CRON_SECRET=
 | `/api/notices` | 공지 목록(GET, `?page=1`) |
 | `/api/posts` | 글 목록(GET) · 작성(POST) |
 | `/api/posts/[id]/report` | 신고 |
-| `/api/cron/cleanup` | 만료 글 삭제 (최대 500건) |
+| `/api/cron/cleanup` | `expires_at` 지난 글 DB 삭제 (배치 반복, 실행당 최대 약 2만 건) |
