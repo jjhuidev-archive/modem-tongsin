@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState, type RefObject } from "react";
 import {
   getRegionLabel,
+  getRegionPlaceLabel,
   loadBjdongIndex,
   loadSidoFile,
   PLAZA_REGION_CODE,
@@ -258,6 +259,21 @@ export function useRegionLabel(code: string): string {
   useEffect(() => {
     let live = true;
     void getRegionLabel(code).then((l) => {
+      if (live) setLabel(l);
+    });
+    return () => {
+      live = false;
+    };
+  }, [code]);
+  return label;
+}
+
+/** 날씨 패널 등 — 읍·면·동 / 시·군·구 최종 단위만 */
+export function useRegionPlaceLabel(code: string): string {
+  const [label, setLabel] = useState("…");
+  useEffect(() => {
+    let live = true;
+    void getRegionPlaceLabel(code).then((l) => {
       if (live) setLabel(l);
     });
     return () => {

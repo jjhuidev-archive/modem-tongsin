@@ -141,6 +141,33 @@ async function findSigunguFullName(code: string): Promise<string> {
   return sgg?.fullName ?? code;
 }
 
+/** 날씨 등 UI — 읍·면·동(또는 시·군·구) 최종 단위만 */
+export async function getRegionPlaceLabel(code: string): Promise<string> {
+  if (isPlazaCode(code)) return "광장";
+
+  if (isBjdongCode(code)) {
+    const rows = await loadSearchIndex();
+    const hit = rows.find((r) => r[0] === code);
+    if (hit) return hit[2];
+
+    if (getBjdongLevel(code) === "sigungu") {
+      const sggRows = await loadSigunguSearchIndex();
+      const sggHit = sggRows.find((r) => r[0] === code);
+      if (sggHit) return sggHit[3] ?? sggHit[1].replace(/\s*전체$/, "");
+    }
+
+    const sido = sidoCodeFromBjdong(code);
+    await loadSidoFile(sido);
+    const full = labelCache.get(code);
+    if (full) {
+      const tail = full.split(/\s+/).pop();
+      if (tail) return tail;
+    }
+  }
+
+  return getChannelByCode(code)?.shortName ?? "…";
+}
+
 export async function getRegionShortName(code: string): Promise<string> {
   if (isPlazaCode(code)) return "광장";
   if (isBjdongCode(code)) {

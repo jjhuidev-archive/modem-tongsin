@@ -91,8 +91,8 @@ export async function acquireDevicePosition(fresh: boolean): Promise<DevicePosit
 
   return getCurrentDevicePosition({
     enableHighAccuracy: true,
-    maximumAge: 60_000,
-    timeout: 12_000,
+    maximumAge: 15_000,
+    timeout: 15_000,
   });
 }
 

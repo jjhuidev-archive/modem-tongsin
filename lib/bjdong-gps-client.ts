@@ -97,9 +97,12 @@ async function nearestAmongSidos(
   return best;
 }
 
+const CROSS_SIDO_NEAREST_KM = 22;
+
 /**
  * GPS 좌표 → 가장 가까운 읍·면·동 법정동코드.
- * 거점 채널로 시·군·구 힌트를 잡은 뒤, 해당 구 안 동 중심점과 비교합니다.
+ * 거점 채널로 시·도만 좁힌 뒤, 해당 시·도 전체 동 중심점 중 최근접을 고릅니다.
+ * (구 단위로만 제한하면 GPS 오차·경계에서 다른 구 동이 잘못 선택됩니다.)
  */
 export async function resolveBjdongFromCoords(
   lat: number,
@@ -114,16 +117,22 @@ export async function resolveBjdongFromCoords(
   }
 
   const sido = hint.slice(0, 2);
-  const sigunguPrefix = hint.slice(0, 5);
   const gpsMap = await loadSidoGps(sido);
-  let points = toPoints(gpsMap).filter((p) => p.code.slice(0, 5) === sigunguPrefix);
-
-  if (points.length === 0) {
-    points = toPoints(gpsMap);
-  }
-
+  const points = toPoints(gpsMap);
   const nearest = nearestDong(lat, lng, points);
-  if (nearest) return nearest.code;
+
+  if (nearest) {
+    const localDist = haversineKm(lat, lng, nearest.lat, nearest.lng);
+    if (localDist <= CROSS_SIDO_NEAREST_KM) {
+      return nearest.code;
+    }
+    const wide = await nearestAmongSidos(lat, lng);
+    if (wide) {
+      const wideDist = haversineKm(lat, lng, wide.lat, wide.lng);
+      if (wideDist < localDist) return wide.code;
+    }
+    return nearest.code;
+  }
 
   if (getBjdongLevel(hint) === "sigungu") return hint;
   return toSigunguCode(hint);

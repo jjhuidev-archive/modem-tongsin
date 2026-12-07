@@ -14,7 +14,11 @@ import {
   type ClientSession,
 } from "@/lib/client-session";
 import { validateNickname } from "@/lib/validation";
-import { ChannelPicker, useRegionLabel } from "./ChannelPicker";
+import {
+  ChannelPicker,
+  useRegionLabel,
+  useRegionPlaceLabel,
+} from "./ChannelPicker";
 import { RandomNicknameModal } from "./RandomNicknameModal";
 import { SafetyNoticeModal } from "./SafetyNoticeModal";
 import {
@@ -80,7 +84,6 @@ export function ModemApp({ useMock }: { useMock: boolean }) {
   const [weatherDustGrade, setWeatherDustGrade] = useState<DustGrade | null>(
     null
   );
-  const [weatherPlace, setWeatherPlace] = useState<string | null>(null);
   const [weatherNews, setWeatherNews] = useState<WeatherHeadline[]>([]);
   const [weatherWeekly, setWeatherWeekly] = useState<WeatherDayForecast[]>([]);
   const [weatherLoading, setWeatherLoading] = useState(false);
@@ -101,12 +104,15 @@ export function ModemApp({ useMock }: { useMock: boolean }) {
     scrollTop: number;
   } | null>(null);
   const weatherFetchSeq = useRef(0);
+  const postsFetchSeq = useRef(0);
+  const postSubmitLock = useRef(false);
   const skipThemePersist = useRef(true);
   const cmdEchoTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [cmdEcho, setCmdEcho] = useState<string | null>(null);
   const [channelSidebarOpen, setChannelSidebarOpen] = useState(false);
 
   const channelLabel = useRegionLabel(regionCode);
+  const weatherPlaceLabel = useRegionPlaceLabel(regionCode);
   const {
     confirm: retroConfirm,
     alert: retroAlert,
@@ -188,6 +194,7 @@ export function ModemApp({ useMock }: { useMock: boolean }) {
 
   const fetchPosts = useCallback(
     async (cursor?: string | null, append = false) => {
+      const seq = ++postsFetchSeq.current;
       setLoading(true);
       try {
         const params = new URLSearchParams({ region_code: regionCode });
@@ -198,15 +205,19 @@ export function ModemApp({ useMock }: { useMock: boolean }) {
           nextCursor?: string | null;
           error?: string;
         };
+        if (seq !== postsFetchSeq.current) return;
         if (!res.ok) throw new Error(data.error ?? "목록 조회 실패");
         const batch = sortPostsChronologically(data.posts ?? []);
         setPosts((prev) => (append ? [...batch, ...prev] : batch));
         setNextCursor(data.nextCursor ?? null);
       } catch (e) {
+        if (seq !== postsFetchSeq.current) return;
         if (append) olderPostsScrollRestore.current = null;
         console.error(e);
       } finally {
-        setLoading(false);
+        if (seq === postsFetchSeq.current) {
+          setLoading(false);
+        }
       }
     },
     [regionCode]
@@ -247,6 +258,7 @@ export function ModemApp({ useMock }: { useMock: boolean }) {
   }, []);
 
   async function handleSubmit(body: string): Promise<string | null> {
+    if (postSubmitLock.current) return "전송 중입니다. 잠시만 기다려 주세요.";
     if (!session) return "세션을 불러오는 중입니다.";
 
     if (idEditing && nicknameDraft.trim() !== session.nickname) {
@@ -255,21 +267,26 @@ export function ModemApp({ useMock }: { useMock: boolean }) {
       return msg;
     }
 
-    const res = await fetch("/api/posts", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        region_code: regionCode,
-        author_nickname: session.nickname,
-        session_token: session.token,
-        body,
-      }),
-    });
+    postSubmitLock.current = true;
+    try {
+      const res = await fetch("/api/posts", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          region_code: regionCode,
+          author_nickname: session.nickname,
+          session_token: session.token,
+          body,
+        }),
+      });
 
-    const data = (await res.json()) as { error?: string };
-    if (!res.ok) return data.error ?? "전송 실패";
-    await fetchPosts();
-    return null;
+      const data = (await res.json()) as { error?: string };
+      if (!res.ok) return data.error ?? "전송 실패";
+      await fetchPosts();
+      return null;
+    } finally {
+      postSubmitLock.current = false;
+    }
   }
 
   async function handleReport(postId: string) {
@@ -392,7 +409,6 @@ export function ModemApp({ useMock }: { useMock: boolean }) {
       );
       setWeatherDustLine(data.dustLine ?? null);
       setWeatherDustGrade(data.dustGrade ?? null);
-      setWeatherPlace(data.place ?? null);
       setWeatherNews(data.news ?? []);
       setWeatherWeekly(data.weekly ?? []);
     } catch (e) {
@@ -401,7 +417,6 @@ export function ModemApp({ useMock }: { useMock: boolean }) {
       setWeatherCode(null);
       setWeatherDustLine(null);
       setWeatherDustGrade(null);
-      setWeatherPlace(null);
       setWeatherNews([]);
       setWeatherWeekly([]);
       setWeatherError(e instanceof Error ? e.message : "날씨 조회 실패");
@@ -708,7 +723,7 @@ export function ModemApp({ useMock }: { useMock: boolean }) {
               </div>
 
               <WeatherPanel
-                placeLabel={weatherPlace ?? channelLabel}
+                placeLabel={weatherPlaceLabel}
                 loading={weatherLoading}
                 error={weatherError}
                 line={weatherLine}

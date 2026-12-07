@@ -93,6 +93,8 @@ export async function mockListPosts(
   return { posts: slice, nextCursor };
 }
 
+const DUPLICATE_BODY_MS = 4_000;
+
 export async function mockCreatePost(input: {
   region_code: string;
   author_nickname: string;
@@ -103,13 +105,16 @@ export async function mockCreatePost(input: {
   const state = getState();
   const sessionHash = hashSessionToken(input.session_token);
   const now = Date.now();
+  const trimmedBody = input.body.trim();
 
-  const last = state.posts
+  const mine = state.posts
     .filter((p) => p.session_hash === sessionHash)
     .sort(
       (a, b) =>
         new Date(b.created_at).getTime() - new Date(a.created_at).getTime()
-    )[0];
+    );
+
+  const last = mine[0];
 
   if (last && now - new Date(last.created_at).getTime() < COOLDOWN_MS) {
     return {
@@ -118,11 +123,31 @@ export async function mockCreatePost(input: {
     };
   }
 
+  const duplicate = mine.find(
+    (p) =>
+      p.body === trimmedBody &&
+      p.region_code === input.region_code &&
+      now - new Date(p.created_at).getTime() < DUPLICATE_BODY_MS
+  );
+  if (duplicate) {
+    const publicPost: Post = {
+      id: duplicate.id,
+      region_code: duplicate.region_code,
+      author_nickname: duplicate.author_nickname,
+      body: duplicate.body,
+      expires_at: duplicate.expires_at,
+      report_count: duplicate.report_count,
+      is_hidden: duplicate.is_hidden,
+      created_at: duplicate.created_at,
+    };
+    return { status: 201, post: publicPost };
+  }
+
   const post: StoredPost = {
     id: randomUUID(),
     region_code: input.region_code,
     author_nickname: input.author_nickname,
-    body: input.body.trim(),
+    body: trimmedBody,
     expires_at: new Date(
       now + input.ttlHours * 60 * 60 * 1000
     ).toISOString(),

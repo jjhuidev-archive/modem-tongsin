@@ -34,6 +34,7 @@ export function Composer({ onSubmit, disabled, textareaRef }: ComposerProps) {
   const [sending, setSending] = useState(false);
   const [focused, setFocused] = useState(false);
   const localTextareaRef = useRef<HTMLTextAreaElement | null>(null);
+  const submitLock = useRef(false);
 
   const setTextareaRef = useCallback(
     (node: HTMLTextAreaElement | null) => {
@@ -57,27 +58,36 @@ export function Composer({ onSubmit, disabled, textareaRef }: ComposerProps) {
     len > 250 ? `${styles.counter} ${styles.counterWarn}` : styles.counter;
 
   async function handleSubmit() {
+    if (submitLock.current || sending || disabled) return;
+
     const validation = validatePostBody(body);
     if (!validation.ok) {
       setError(validation.message);
       return;
     }
 
+    submitLock.current = true;
     setSending(true);
     setError(null);
-    const err = await onSubmit(body);
-    setSending(false);
-    keepComposerFocus(localTextareaRef.current);
-    if (err) {
-      setError(err);
-      return;
+    const payload = body;
+    try {
+      const err = await onSubmit(payload);
+      keepComposerFocus(localTextareaRef.current);
+      if (err) {
+        setError(err);
+        return;
+      }
+      setBody("");
+      keepComposerFocus(localTextareaRef.current);
+    } finally {
+      submitLock.current = false;
+      setSending(false);
     }
-    setBody("");
-    keepComposerFocus(localTextareaRef.current);
   }
 
   function onKeyDown(e: KeyboardEvent<HTMLTextAreaElement>) {
     if (e.key === "Enter" && !e.shiftKey) {
+      if (e.nativeEvent.isComposing) return;
       e.preventDefault();
       void handleSubmit();
       return;

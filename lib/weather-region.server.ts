@@ -9,33 +9,11 @@ import {
 
 type Coords = { lat: number; lng: number };
 
-let legacyToBjdong: Record<string, string> | null = null;
-let bjdongToLegacy: Map<string, string> | null = null;
 let searchLabelMap: Map<string, string> | null = null;
+let sigunguLabelMap: Map<string, string> | null = null;
+const dongGpsCache = new Map<string, Record<string, [number, number]>>();
 
 const dataRoot = path.join(process.cwd(), "public/data/bjdong");
-
-async function loadLegacyMap(): Promise<Record<string, string>> {
-  if (legacyToBjdong) return legacyToBjdong;
-  const raw = await fs.readFile(
-    path.join(dataRoot, "legacy-gps-map.json"),
-    "utf8"
-  );
-  legacyToBjdong = JSON.parse(raw) as Record<string, string>;
-  return legacyToBjdong;
-}
-
-async function getBjdongToLegacy(): Promise<Map<string, string>> {
-  if (bjdongToLegacy) return bjdongToLegacy;
-  const map = await loadLegacyMap();
-  bjdongToLegacy = new Map();
-  for (const [legacy, bjdong] of Object.entries(map)) {
-    const sigungu = toSigunguCode(bjdong);
-    if (!bjdongToLegacy.has(sigungu)) bjdongToLegacy.set(sigungu, legacy);
-    if (!bjdongToLegacy.has(bjdong)) bjdongToLegacy.set(bjdong, legacy);
-  }
-  return bjdongToLegacy;
-}
 
 function toSigunguCode(code: string): string {
   return `${code.slice(0, 5)}00000`;
@@ -46,27 +24,53 @@ function plazaCoords(): Coords {
   return { lat: plaza.lat, lng: plaza.lng };
 }
 
-async function coordsForBjdong(code: string): Promise<Coords> {
-  const rev = await getBjdongToLegacy();
-  const sigungu = toSigunguCode(code);
-  const legacy =
-    rev.get(code) ?? rev.get(sigungu) ?? findLegacyBySigunguPrefix(code, rev);
-  if (legacy) {
-    const ch = getChannelByCode(legacy);
-    if (ch) return { lat: ch.lat, lng: ch.lng };
+async function loadSidoDongGps(
+  sido: string
+): Promise<Record<string, [number, number]>> {
+  const cached = dongGpsCache.get(sido);
+  if (cached) return cached;
+  const filePath = path.join(dataRoot, "dong-gps", `${sido}.json`);
+  try {
+    const raw = await fs.readFile(filePath, "utf8");
+    const data = JSON.parse(raw) as Record<string, [number, number]>;
+    dongGpsCache.set(sido, data);
+    return data;
+  } catch {
+    const empty: Record<string, [number, number]> = {};
+    dongGpsCache.set(sido, empty);
+    return empty;
   }
-  return plazaCoords();
 }
 
-function findLegacyBySigunguPrefix(
-  code: string,
-  rev: Map<string, string>
-): string | undefined {
+/** 법정동 코드에 맞는 동·구 중심 좌표 (날씨 조회용) */
+async function coordsForBjdong(code: string): Promise<Coords> {
+  if (!isBjdongCode(code)) return plazaCoords();
+
+  const sido = code.slice(0, 2);
+  const map = await loadSidoDongGps(sido);
+  const direct = map[code];
+  if (direct) return { lat: direct[0], lng: direct[1] };
+
+  const sigungu = toSigunguCode(code);
   const prefix = code.slice(0, 5);
-  for (const [bjdong, legacy] of rev.entries()) {
-    if (bjdong.startsWith(prefix)) return legacy;
+  const inSigungu = Object.entries(map).filter(([c]) => c.slice(0, 5) === prefix);
+  if (inSigungu.length > 0) {
+    let latSum = 0;
+    let lngSum = 0;
+    for (const [, [la, ln]] of inSigungu) {
+      latSum += la;
+      lngSum += ln;
+    }
+    return {
+      lat: latSum / inSigungu.length,
+      lng: lngSum / inSigungu.length,
+    };
   }
-  return undefined;
+
+  const legacy = getChannelByCode(code);
+  if (legacy) return { lat: legacy.lat, lng: legacy.lng };
+
+  return plazaCoords();
 }
 
 export async function resolveCoordsForRegion(
@@ -94,42 +98,53 @@ async function loadSearchLabels(): Promise<Map<string, string>> {
   return searchLabelMap;
 }
 
+async function loadSigunguLabels(): Promise<Map<string, string>> {
+  if (sigunguLabelMap) return sigunguLabelMap;
+  sigunguLabelMap = new Map();
+  try {
+    const raw = await fs.readFile(
+      path.join(dataRoot, "sigungu-search-index.json"),
+      "utf8"
+    );
+    const rows = JSON.parse(raw) as [string, string, string, string][];
+    for (const [code, short, , sgg] of rows) {
+      sigunguLabelMap.set(code, sgg ?? short.replace(/\s*전체$/, ""));
+    }
+  } catch {
+    // optional index
+  }
+  return sigunguLabelMap;
+}
+
+/** `getRegionPlaceLabel`과 동일 — 읍·면·동 / 시·군·구 최종 단위 */
 export async function resolveWeatherPlace(
   regionCode: string
 ): Promise<{ placeLabel: string }> {
   if (isPlazaCode(regionCode)) {
-    return { placeLabel: "전국(광장)" };
+    return { placeLabel: "광장" };
   }
+
   const legacy = getChannelByCode(regionCode);
   if (legacy) {
-    return {
-      placeLabel: legacy.shortName,
-    };
+    return { placeLabel: legacy.shortName };
   }
+
   if (isBjdongCode(regionCode)) {
-    const labels = await loadSearchLabels();
+    const [dongLabels, sggLabels] = await Promise.all([
+      loadSearchLabels(),
+      loadSigunguLabels(),
+    ]);
+    const direct = dongLabels.get(regionCode);
+    if (direct) return { placeLabel: direct };
+
     const sigungu = toSigunguCode(regionCode);
-    const rev = await getBjdongToLegacy();
-    const legacy =
-      rev.get(regionCode) ??
-      rev.get(sigungu) ??
-      findLegacyBySigunguPrefix(regionCode, rev);
-    const legacyCh = legacy ? getChannelByCode(legacy) : undefined;
+    if (getBjdongLevel(regionCode) === "sigungu") {
+      const sggLabel = sggLabels.get(regionCode) ?? sggLabels.get(sigungu);
+      if (sggLabel) return { placeLabel: sggLabel };
+    }
 
-    const label =
-      labels.get(regionCode) ??
-      labels.get(sigungu) ??
-      legacyCh?.label ??
-      regionCode;
-
-    const short =
-      legacyCh?.shortName ??
-      label.split(/\s+/).slice(-1)[0] ??
-      label;
-
-    return {
-      placeLabel: short,
-    };
+    return { placeLabel: regionCode };
   }
+
   return { placeLabel: regionCode };
 }

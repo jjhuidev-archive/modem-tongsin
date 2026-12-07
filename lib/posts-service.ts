@@ -11,8 +11,14 @@ import { getSupabaseServer, isSupabaseConfigured } from "./supabase-server";
 import type { Post, PostListResponse } from "./types";
 import type { SupabaseClient } from "@supabase/supabase-js";
 const COOLDOWN_MS = 5_000;
+const DUPLICATE_BODY_MS = 4_000;
 const REPORT_HIDE_THRESHOLD = 5;
 const OPERATOR_SESSION_HASH = hashSessionToken("modem-tongsin:operator-bot");
+
+const postCreateChains = new Map<
+  string,
+  Promise<{ post?: Post; error?: string; status: number }>
+>();
 
 export function useMockDb(): boolean {
   return !isSupabaseConfigured();
@@ -96,6 +102,28 @@ export async function createPost(input: {
   body: string;
   ttlHours: number;
 }): Promise<{ post?: Post; error?: string; status: number }> {
+  const key = hashSessionToken(input.session_token);
+  const prev = postCreateChains.get(key) ?? Promise.resolve();
+  const task = prev
+    .catch(() => undefined)
+    .then(() => createPostUnlocked(input));
+  postCreateChains.set(key, task);
+  try {
+    return await task;
+  } finally {
+    if (postCreateChains.get(key) === task) {
+      postCreateChains.delete(key);
+    }
+  }
+}
+
+async function createPostUnlocked(input: {
+  region_code: string;
+  author_nickname: string;
+  session_token: string;
+  body: string;
+  ttlHours: number;
+}): Promise<{ post?: Post; error?: string; status: number }> {
   if (useMockDb()) {
     return mockCreatePost(input);
   }
@@ -105,23 +133,37 @@ export async function createPost(input: {
 
   const sessionHash = hashSessionToken(input.session_token);
   const now = Date.now();
+  const trimmedBody = input.body.trim();
 
   const { data: recent } = await supabase
     .from("posts")
-    .select("created_at")
+    .select(
+      "id, region_code, author_nickname, body, expires_at, report_count, is_hidden, created_at"
+    )
     .eq("session_hash", sessionHash)
     .order("created_at", { ascending: false })
-    .limit(1)
-    .maybeSingle();
+    .limit(3);
 
+  const recentPosts = (recent ?? []) as Post[];
+  const latest = recentPosts[0];
   if (
-    recent?.created_at &&
-    now - new Date(recent.created_at).getTime() < COOLDOWN_MS
+    latest?.created_at &&
+    now - new Date(latest.created_at).getTime() < COOLDOWN_MS
   ) {
     return {
       status: 429,
       error: "도배 방지: 5초 후에 다시 전송해 주세요.",
     };
+  }
+
+  const duplicate = recentPosts.find(
+    (p) =>
+      p.body === trimmedBody &&
+      p.region_code === input.region_code &&
+      now - new Date(p.created_at).getTime() < DUPLICATE_BODY_MS
+  );
+  if (duplicate) {
+    return { status: 201, post: duplicate };
   }
 
   const expiresAt = new Date(
@@ -134,7 +176,7 @@ export async function createPost(input: {
       region_code: input.region_code,
       author_nickname: input.author_nickname,
       session_hash: sessionHash,
-      body: input.body.trim(),
+      body: trimmedBody,
       expires_at: expiresAt,
     })
     .select(
@@ -149,7 +191,7 @@ export async function createPost(input: {
   const post = data as Post;
   await maybeInsertOperatorReply(supabase, {
     region_code: input.region_code,
-    userBody: input.body.trim(),
+    userBody: trimmedBody,
     author_nickname: input.author_nickname,
     ttlHours: input.ttlHours,
     afterIso: post.created_at,
